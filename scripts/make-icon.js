@@ -4,7 +4,8 @@
 //   assets/icon-32.svg    -> simplified icon, 32-47px
 //   assets/icon-16.svg    -> ring only, below 32px
 //   assets/icon-white.svg -> public/images/logo.png (in-app header, white)
-// Outputs: assets/icon.png (windows), assets/tray.png (notification area),
+// Outputs: assets/icon.png (windows), assets/tray.png + @1.5x + @2x
+// (notification area),
 // assets/icon.ico (installer/exe/shortcuts), assets/icon.icns (macOS),
 // public/images/logo.png and public/favicon-16.png + public/favicon-32.png.
 // Rendering: each SVG is rasterized once at 1024px and every target size is
@@ -123,8 +124,12 @@ app.whenReady().then(async () => {
         // window icon
         fs.writeFileSync(path.join(ROOT, 'assets', 'icon.png'), sized(256));
 
-        // notification area (tray) icon
-        fs.writeFileSync(path.join(ROOT, 'assets', 'tray.png'), sized(32));
+        // notification area (tray) icon: one file per display scale so the
+        // 16px and 24px sizes use the ring-only artwork (Electron picks the
+        // @1.5x / @2x files automatically)
+        fs.writeFileSync(path.join(ROOT, 'assets', 'tray.png'), sized(16));
+        fs.writeFileSync(path.join(ROOT, 'assets', 'tray@1.5x.png'), sized(24));
+        fs.writeFileSync(path.join(ROOT, 'assets', 'tray@2x.png'), sized(32));
 
         // in-app header logo (white)
         fs.writeFileSync(path.join(ROOT, 'public', 'images', 'logo.png'), downscale(large.white, 256));
@@ -148,7 +153,7 @@ app.whenReady().then(async () => {
         }));
         fs.writeFileSync(path.join(ROOT, 'assets', 'icon.icns'), writeIcns(icnsPngs));
 
-        console.log('OK: assets/icon.png, assets/tray.png, assets/icon.ico, assets/icon.icns, public/images/logo.png, public/favicon-16/32.png');
+        console.log('OK: assets/icon.png, assets/tray*.png, assets/icon.ico, assets/icon.icns, public/images/logo.png, public/favicon-16/32.png');
     } catch (e) {
         console.error('make-icon failed:', (e && e.stack) || e);
         process.exitCode = 1;

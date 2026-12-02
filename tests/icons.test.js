@@ -46,7 +46,8 @@ function pngInfo(file) {
 
 test('generated PNGs have the expected sizes and an alpha channel', () => {
     const expected = {
-        'assets/icon.png': 256, 'assets/tray.png': 32, 'public/images/logo.png': 256,
+        'assets/icon.png': 256, 'public/images/logo.png': 256,
+        'assets/tray.png': 16, 'assets/tray@1.5x.png': 24, 'assets/tray@2x.png': 32,
         'public/favicon-32.png': 32, 'public/favicon-16.png': 16,
     };
     for (const [file, size] of Object.entries(expected)) {
