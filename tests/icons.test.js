@@ -69,3 +69,8 @@ test('icon.icns is well formed', () => {
     assert.strictEqual(b.toString('ascii', 0, 4), 'icns');
     assert.strictEqual(b.readUInt32BE(4), b.length);
 });
+test('tray uses the small-size artwork', () => {
+    const main = fs.readFileSync(path.join(root, 'main.js'), 'utf8');
+    const tray = main.slice(main.indexOf('function createTray'), main.indexOf('function createTray') + 400);
+    assert.ok(tray.includes("'tray.png'"), 'createTray must load assets/tray.png');
+});

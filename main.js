@@ -43,7 +43,7 @@ function showMainWindow() {
 }
 
 function createTray() {
-    const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'icon.png'));
+    const icon = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
     tray = new Tray(icon);
     tray.setToolTip('Smart Timer Pro');
 
