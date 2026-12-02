@@ -68,18 +68,27 @@
 
         /* --- APP SHELL: header, main area on the left, settings column on the right --- */
         .app-body {
-            display: flex; flex-wrap: wrap; align-items: stretch;
+            display: flex; flex-wrap: nowrap; align-items: stretch;
             gap: 16px; padding: 16px 20px 20px;
         }
         .app-main {
             flex: 999 1 520px; min-width: 0;
             display: flex; flex-direction: column; gap: 12px;
         }
+        /* side by side: the column sticks to the top of the window, is never taller than the window minus
+           its margins and the header (--settings-above, set by the script), and its sections scroll inside it */
         .settings-col {
             flex: 1 0 var(--settings-w, 360px); max-width: 100%; min-width: 0;
-            position: relative; display: flex; flex-direction: column;
+            position: sticky; top: 16px;
+            max-height: calc(100vh - 32px - var(--settings-above, 0px));
+            display: flex; flex-direction: column;
             background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card);
             padding: 16px 18px 0;
+        }
+        .settings-scroll {
+            flex: 1 1 auto; min-height: 0;
+            overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+            margin-right: -14px; padding-right: 4px;
         }
         /* drag handle in the gap between the main area and the settings column */
         .col-divider { cursor: col-resize; z-index: 6; }
@@ -92,14 +101,20 @@
         .col-divider:hover::after, .col-divider.active::after {
             background: var(--accent); opacity: 0.65;
         }
-        /* narrow window: the settings column wrapped below the main area */
+        /* narrow window (class set by the script): the settings column goes below the main area,
+           in the normal flow, as tall as its content */
+        .app-body.is-stacked { flex-wrap: wrap; }
+        .app-body.is-stacked .settings-col { position: static; max-height: none; }
+        .app-body.is-stacked .settings-scroll { overflow-y: visible; margin-right: 0; padding-right: 0; }
         .app-body.is-stacked #divider-main { display: none; }
-        .settings-col::-webkit-scrollbar, body::-webkit-scrollbar { width: 10px; height: 10px; }
-        .settings-col::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: var(--bg); border-radius: 10px; }
-        .settings-col::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb {
+        .settings-scroll::-webkit-scrollbar, body::-webkit-scrollbar { width: 10px; height: 10px; }
+        .settings-scroll::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: var(--bg); border-radius: 10px; }
+        .settings-scroll::-webkit-scrollbar-track { background: transparent; }
+        .settings-scroll::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb {
             background: var(--border); border-radius: 10px; border: 2px solid var(--bg);
         }
-        .settings-col::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+        .settings-scroll::-webkit-scrollbar-thumb { border-color: var(--card); }
+        .settings-scroll::-webkit-scrollbar-thumb:hover, body::-webkit-scrollbar-thumb:hover { background: var(--accent); }
         .app-header {
             display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px;
             padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--card);
@@ -517,9 +532,9 @@
         .setting-group .custom-input { height: 34px; padding: 0 10px; font-size: 13px; font-weight: 400; }
         .setting-group .sync-test-row .btn-set { flex: 1 1 100%; height: 36px; padding: 0 14px; }
         #sync-test-result { flex: 1 1 100%; font-size: 11px; color: var(--text-dim); line-height: 1.4; }
-        /* APPLY stays in view at the bottom of the column */
+        /* APPLY is the part of the column that does not scroll: always at its bottom, covering nothing */
         .apply-bar {
-            position: sticky; bottom: 0; z-index: 2; margin-top: auto;
+            flex: none; margin-top: auto;
             display: flex; flex-direction: column; align-items: stretch; gap: 8px;
             padding: 14px 0 16px; border-top: 1px solid var(--border); background: var(--card);
             border-radius: 0 0 var(--radius-card) var(--radius-card);
@@ -938,6 +953,7 @@
         <!-- SETTINGS (always-open right column) -->
         <aside class="settings-col" id="settings-modal">
             <div class="col-divider" id="divider-main" title="Drag to resize"></div>
+            <div class="settings-scroll">
             <h2 class="set-title" data-i18n="settings_title">SETTINGS</h2>
 
             <section class="set-section" data-sec="main">
@@ -1465,6 +1481,7 @@
                     </div>
                 </div>
             </section>
+            </div>
 
             <div class="apply-bar">
                 <div id="apply-status"></div>
@@ -1509,33 +1526,59 @@
         let audioEnabled = false;
         let apiPin = localStorage.getItem('stp_pin') || '';
 
+        // Width of the settings column and whether it goes below the main area.
+        // `saved` is the stp_settings_width value (v3.0.1 stored 300-640), `room` the inner width of .app-body.
+        // Side by side as long as the narrowest column (300) fits next to the main area (520 + the 16px gap);
+        // then the applied width is the saved one, reduced so the main area keeps its 520px.
+        function settingsColumnLayout(saved, room) {
+            var MAIN_MIN = 520;
+            var GAP = 16;
+            var width = Math.min(640, Math.max(300, parseInt(saved, 10) || 360));
+            var widest = room - GAP - MAIN_MIN;
+            if (widest < 300) return { width: width, stacked: true };
+            return { width: Math.min(width, widest), stacked: false };
+        }
+
         // --- RESIZABLE SETTINGS COLUMN (drag the subtle divider) ---
         (function() {
             var bodyEl = document.body;
             var appBody = document.querySelector('.app-body');
-            var mainCol = document.querySelector('.app-main');
-            var settingsCol = document.getElementById('settings-modal');
-            var MAIN_MIN = 520; // flex-basis of .app-main: below it the settings column wraps
 
             function clamp(v, min, max) { return Math.min(max, Math.max(min, v)); }
 
-            // settings column width (px) — persisted
+            // the width the operator chose (persisted); the applied width can be smaller in a narrow window
             var settingsW = clamp(parseInt(localStorage.getItem('stp_settings_width'), 10) || 360, 300, 640);
-            bodyEl.style.setProperty('--settings-w', settingsW + 'px');
+            var appliedW = settingsW;
 
-            // narrow window: the settings column wraps below the main area and the divider hides
-            function markStacked() {
-                appBody.classList.toggle('is-stacked', settingsCol.offsetTop > mainCol.offsetTop);
-            }
-            markStacked();
-            window.addEventListener('resize', markStacked);
-
-            // widest settings column that still leaves the main area its minimum width
-            function maxSettingsWidth() {
+            // inner width of .app-body: what the main area, the gap and the settings column share
+            function bodyRoom() {
                 var cs = getComputedStyle(appBody);
-                var room = appBody.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) -
-                    parseFloat(cs.columnGap) - MAIN_MIN;
-                return clamp(Math.floor(room), 300, 640);
+                return Math.floor(appBody.getBoundingClientRect().width -
+                    parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+            }
+
+            // the settings column never takes more room than the window allows; in a narrow window it goes
+            // below the main area (.is-stacked: normal flow, divider hidden). The stored width is not changed.
+            function applySettingsLayout() {
+                var layout = settingsColumnLayout(settingsW, bodyRoom());
+                appliedW = layout.width;
+                bodyEl.style.setProperty('--settings-w', appliedW + 'px');
+                appBody.classList.toggle('is-stacked', layout.stacked);
+                fitSettingsHeight();
+            }
+
+            // what sits above .app-body in the page (the header): the sticky column is that much shorter than
+            // the window, so with the page at the top the whole column, APPLY bar included, is inside the window
+            function fitSettingsHeight() {
+                var above = Math.max(0, Math.round(appBody.getBoundingClientRect().top + window.scrollY));
+                appBody.style.setProperty('--settings-above', above + 'px');
+            }
+
+            applySettingsLayout();
+            window.addEventListener('resize', applySettingsLayout);
+            window.addEventListener('load', fitSettingsHeight);
+            if (window.ResizeObserver) {
+                new ResizeObserver(fitSettingsHeight).observe(document.querySelector('.app-header'));
             }
 
             function startDrag(divider, onStart, onMove, onEnd) {
@@ -1559,24 +1602,32 @@
                 });
             }
 
+            // a drag starts from the applied width and stops at the widest column the window allows
             var startX = 0;
+            var startW = 0;
             var maxW = 640;
             startDrag(document.getElementById('divider-main'),
                 function(x) {
                     startX = x;
-                    maxW = maxSettingsWidth();
+                    startW = appliedW;
+                    maxW = settingsColumnLayout(640, bodyRoom()).width;
                 },
                 function(x) {
-                    var newW = clamp(settingsW + (startX - x), 300, maxW);
-                    bodyEl.style.setProperty('--settings-w', newW + 'px');
+                    appliedW = clamp(startW + (startX - x), 300, maxW);
+                    bodyEl.style.setProperty('--settings-w', appliedW + 'px');
                 },
                 function() {
-                    var w = parseFloat(bodyEl.style.getPropertyValue('--settings-w')) || settingsW;
-                    settingsW = w;
-                    localStorage.setItem('stp_settings_width', String(Math.round(w)));
-                    markStacked();
+                    if (appliedW === startW) return;
+                    settingsW = appliedW;
+                    localStorage.setItem('stp_settings_width', String(Math.round(settingsW)));
                 });
         })();
+        // The settings section to open for a value read from localStorage: one of the four known keys, else main.
+        function settingsSectionKey(saved) {
+            var known = ['main', 'second', 'sync', 'system'];
+            return known.indexOf(saved) >= 0 ? saved : 'main';
+        }
+
         // --- SETTINGS ACCORDION: one section open at a time; inside it, one group open at a time ---
         (function() {
             var SECTION_KEY = 'stp_settings_section';
@@ -1645,7 +1696,7 @@
 
             var saved = null;
             try { saved = localStorage.getItem(SECTION_KEY); } catch (e) { saved = null; }
-            openSection(saved && panel.querySelector('.set-section[data-sec="' + saved + '"]') ? saved : 'main');
+            openSection(settingsSectionKey(saved));
         })();
 
         // --- API HELPERS (with PIN support) ---
@@ -3057,9 +3108,48 @@
             return running ? 'var(--green)' : 'var(--text)';
         }
 
-        function setStripBadge(el, running, level, paused) {
+        // State badge of a strip. The server state has one flag per timer, isRunning: pause only clears it and
+        // reset clears it and restores the time, so a timer that is not running is STOPPED whatever its time
+        // says (+/-1 MIN changes the time of a timer that never ran). PAUSED is kept for the one case the
+        // state names: `held`, an agenda session under way that is not counting.
+        function stripBadgeKey(running, level, held) {
+            if (level === 'expired') return 'expired';
+            if (running) return 'running';
+            return held ? 'paused' : 'stopped';
+        }
+
+        // What the Main Timer strip shows for a state: the time, the total behind the progress bar, the
+        // "of ..." line (null = none) and the badge. In agenda mode the main output shows the session
+        // (agendaTimeLeft of agendaTotal), as presenter.html does, not the main clock.
+        function mainStripView(s) {
+            var running = !!s.isRunning;
+            var level = s.alertLevel || 'normal';
+            var time = s.activeTime;
+            var total = 0;
+            var sub = null;
+            var held = false;
+            if (s.mode === 'agenda') {
+                time = s.agendaTimeLeft !== undefined ? s.agendaTimeLeft : 0;
+                total = s.agendaTotal > 0 ? s.agendaTotal : 0;
+                sub = total > 0 ? total : null;
+                held = !!s.agendaActive && time > 0;
+            } else if (s.mode === 'countdown') {
+                total = s.initialTime;
+                sub = s.initialTime;
+            }
+            return {
+                clock: s.mode === 'timeofday' ? 'timeofday' : 'time',
+                time: time,
+                total: total,
+                sub: sub,
+                running: running,
+                level: level,
+                badge: stripBadgeKey(running, level, held)
+            };
+        }
+
+        function setStripBadge(el, key) {
             if (!el) return;
-            var key = level === 'expired' ? 'expired' : (running ? 'running' : (paused ? 'paused' : 'stopped'));
             el.textContent = t('state_' + key);
             el.className = 'strip-badge is-' + key;
         }
@@ -3076,20 +3166,17 @@
             var cfg = s.settings || {};
 
             // main timer
-            var running = !!s.isRunning;
-            var level = s.alertLevel || 'normal';
-            var color = stripColor(running, level);
-            var countdown = s.mode === 'countdown';
-            var paused = (countdown && s.timeLeft !== s.initialTime) || (s.mode === 'countup' && s.countupTime > 0);
+            var view = mainStripView(s);
+            var color = stripColor(view.running, view.level);
             var clock = document.getElementById('strip-main-time');
-            clock.textContent = s.mode === 'timeofday' ? clockNow() : formatTimeDisplay(cfg, s.activeTime);
+            clock.textContent = view.clock === 'timeofday' ? clockNow() : formatTimeDisplay(cfg, view.time);
             clock.style.color = color;
-            setStripBadge(document.getElementById('strip-main-badge'), running, level, paused);
+            setStripBadge(document.getElementById('strip-main-badge'), view.badge);
             setStripProgress(document.getElementById('strip-main-progress'),
-                s.activeTime, countdown ? s.initialTime : 0,
-                (running || level !== 'normal') ? color : 'var(--off)');
+                view.time, view.total,
+                (view.running || view.level !== 'normal') ? color : 'var(--off)');
             document.getElementById('strip-main-sub').textContent =
-                countdown ? t('strip_from') + ' ' + formatTimeDisplay(cfg, s.initialTime) : '';
+                view.sub === null ? '' : t('strip_from') + ' ' + formatTimeDisplay(cfg, view.sub);
 
             // second timer (its time is written by updateTimer2Card)
             var t2 = s.timer2 || {};
@@ -3099,9 +3186,8 @@
             // the server refreshes timer2.alertLevel only while it ticks: stopped, apply its own rule here
             if (!running2) level2 = (countdown2 && t2.timeLeft <= 0) ? 'expired' : 'normal';
             var color2 = stripColor(running2, level2);
-            var paused2 = (countdown2 && t2.timeLeft !== t2.initialTime) || (t2.mode === 'countup' && t2.countupTime > 0);
             document.getElementById('timer2-time').style.color = color2;
-            setStripBadge(document.getElementById('strip-timer2-badge'), running2, level2, paused2);
+            setStripBadge(document.getElementById('strip-timer2-badge'), stripBadgeKey(running2, level2, false));
             setStripProgress(document.getElementById('strip-timer2-progress'),
                 t2.timeLeft, countdown2 ? t2.initialTime : 0,
                 (running2 || level2 !== 'normal') ? color2 : 'var(--off)');

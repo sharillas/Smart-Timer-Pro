@@ -379,7 +379,10 @@ test('apply bar is last in the settings column', () => {
         .replace(/<div id="apply-status"[^>]*><\/div>/, '')
         .replace(/<button id="btn-apply-settings"[^>]*>[^<]*<\/button>/, '');
     assert.match(rest, /^<div class="apply-bar">\s*<\/div>\s*$/, 'the apply bar holds only the status and the button and is the last child');
-    assert.match(html, /\.apply-bar\s*\{[^}]*position:\s*sticky;\s*bottom:\s*0;/, '.apply-bar is sticky at the bottom');
+    // the sections scroll in their own box above the bar, so the bar never covers them
+    const scroll = positionOf('<div class="settings-scroll">');
+    assert.ok(scroll < positionOf('data-sec="main"'), 'the sections sit inside .settings-scroll');
+    assert.match(html.slice(positionOf('data-sec="system"'), bar), /<\/section>\s*<\/div>\s*$/, '.settings-scroll closes right before the apply bar');
 });
 
 // --- Task 5: lower panels, legacy colours, review findings of Tasks 3-4 ---
@@ -539,4 +542,153 @@ test('APPLY spans the apply bar (finding E)', () => {
     assert.match(bar, /flex-direction:\s*column;/, 'status and button are stacked');
     assert.match(bar, /align-items:\s*stretch;/, 'children take the full width');
     assert.match(cssRule('.apply-bar .btn-primary'), /width:\s*100%;/, 'APPLY is as wide as the bar');
+});
+
+// --- final review: fixes for the operator window ---
+
+// the source of one top-level function of the page script (braces are counted, so keep such functions free of braces in strings)
+function pageFunctionSource(name) {
+    const src = inlineScript();
+    const start = src.indexOf('\n        function ' + name + '(');
+    assert.ok(start >= 0, 'expected a top-level function ' + name + ' in the script');
+    let depth = 0;
+    for (let i = src.indexOf('{', start); i < src.length; i++) {
+        if (src[i] === '{') depth++;
+        else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+    }
+    assert.fail('function ' + name + ' is not closed');
+}
+
+// runs the named pure functions of the page script outside the browser
+function pageFunctions(...names) {
+    const code = names.map(pageFunctionSource).join('\n');
+    return new Function(code + '\nreturn { ' + names.join(', ') + ' };')();
+}
+
+function mainState(over) {
+    return Object.assign({
+        mode: 'countdown', isRunning: false, alertLevel: 'normal',
+        timeLeft: 600, initialTime: 600, countupTime: 0, activeTime: 600,
+        agendaActive: false, agendaTimeLeft: 0, agendaTotal: 0,
+    }, over);
+}
+
+test('main strip shows the agenda session in agenda mode (review 1)', () => {
+    const { mainStripView } = pageFunctions('stripBadgeKey', 'mainStripView');
+
+    const down = mainStripView(mainState({ isRunning: true, timeLeft: 540, activeTime: 540 }));
+    assert.deepStrictEqual([down.clock, down.time, down.total, down.sub, down.badge], ['time', 540, 600, 600, 'running'], 'countdown');
+
+    const up = mainStripView(mainState({ mode: 'countup', isRunning: true, countupTime: 75, activeTime: 75 }));
+    assert.deepStrictEqual([up.clock, up.time, up.total, up.sub, up.badge], ['time', 75, 0, null, 'running'], 'count-up');
+
+    // the main clock stays at 00:10:00 (activeTime) while the session counts down
+    const session = { mode: 'agenda', agendaActive: true, agendaTimeLeft: 1795, agendaTotal: 1800 };
+    const running = mainStripView(mainState(Object.assign({ isRunning: true }, session)));
+    assert.deepStrictEqual([running.clock, running.time, running.total, running.sub, running.badge],
+        ['time', 1795, 1800, 1800, 'running'], 'agenda session running');
+    const held = mainStripView(mainState(Object.assign({ isRunning: false }, session)));
+    assert.deepStrictEqual([held.time, held.total, held.badge], [1795, 1800, 'paused'], 'agenda session paused');
+
+    // agenda mode picked with no session started, or a session that ended with auto-next off
+    const idle = mainStripView(mainState({ mode: 'agenda' }));
+    assert.deepStrictEqual([idle.time, idle.total, idle.sub, idle.badge], [0, 0, null, 'stopped'], 'agenda mode, no session');
+    const ended = mainStripView(mainState({ mode: 'agenda', agendaActive: true, agendaTimeLeft: 0, agendaTotal: 1800 }));
+    assert.deepStrictEqual([ended.time, ended.badge], [0, 'stopped'], 'agenda session ended');
+
+    assert.strictEqual(mainStripView(mainState({ mode: 'timeofday' })).clock, 'timeofday', 'time of day shows the clock');
+
+    const body = pageFunctionSource('updateStrips');
+    assert.match(body, /mainStripView\(s\)/, 'updateStrips draws what mainStripView decides');
+    assert.doesNotMatch(body, /formatTimeDisplay\(cfg, s\.activeTime\)/, 'the strip time is not always activeTime');
+});
+
+test('a timer that is not running is STOPPED whatever its time (review 2)', () => {
+    const { stripBadgeKey, mainStripView } = pageFunctions('stripBadgeKey', 'mainStripView');
+    const badge = (over) => mainStripView(mainState(over)).badge;
+
+    assert.strictEqual(badge({}), 'stopped', 'never started');
+    assert.strictEqual(badge({ timeLeft: 660, activeTime: 660 }), 'stopped', 'never started, +1 MIN');
+    assert.strictEqual(badge({ timeLeft: 540, activeTime: 540 }), 'stopped', 'never started, -1 MIN');
+    assert.strictEqual(badge({ mode: 'countup', countupTime: 60, activeTime: 60 }), 'stopped', 'count-up never started, +1 MIN');
+    assert.strictEqual(badge({ isRunning: true, timeLeft: 660, activeTime: 660 }), 'running', 'running');
+    assert.strictEqual(badge({ mode: 'countup', isRunning: true }), 'running', 'count-up running at zero');
+    assert.strictEqual(badge({ timeLeft: 0, activeTime: 0, alertLevel: 'expired' }), 'expired', 'stopped at zero');
+    assert.strictEqual(badge({ isRunning: true, timeLeft: -5, activeTime: -5, alertLevel: 'expired' }), 'expired', 'running past zero');
+
+    // second timer: same rule, and nothing in its state says "held"
+    assert.strictEqual(stripBadgeKey(false, 'normal', false), 'stopped');
+    assert.strictEqual(stripBadgeKey(true, 'normal', false), 'running');
+    assert.strictEqual(stripBadgeKey(false, 'expired', false), 'expired');
+
+    const body = pageFunctionSource('updateStrips');
+    assert.doesNotMatch(body, /!==\s*\w+\.initialTime/, 'no badge is decided by comparing the time with the initial time');
+    assert.doesNotMatch(body, /countupTime\s*>\s*0/, 'no badge is decided by the count-up time');
+    assert.strictEqual((body.match(/stripBadgeKey\(/g) || []).length, 1, 'the second timer badge uses stripBadgeKey');
+});
+
+test('settings column sticks and scrolls on its own; APPLY is pinned below it (review 3)', () => {
+    // side by side: the column sticks to the top of the window and is never taller than it
+    const col = cssRule('.settings-col');
+    assert.match(col, /position:\s*sticky;\s*top:\s*16px;/, '.settings-col is sticky');
+    assert.match(col, /max-height:\s*calc\(100vh - 32px - var\(--settings-above, 0px\)\);/, '.settings-col is at most the window height minus its margins');
+    assert.match(col, /display:\s*flex;\s*flex-direction:\s*column;/, '.settings-col is a flex column');
+    // the sections scroll inside it; the wheel does not carry on to the page
+    const scroll = cssRule('.settings-scroll');
+    assert.match(scroll, /flex:\s*1 1 auto;\s*min-height:\s*0;/, '.settings-scroll takes the height that is left');
+    assert.match(scroll, /overflow-y:\s*auto;/, '.settings-scroll scrolls');
+    assert.match(scroll, /overscroll-behavior:\s*contain;/, 'scrolling the settings does not scroll the page');
+    // APPLY is the part of the column that does not scroll: pinned by the layout, covering nothing
+    const bar = cssRule('.apply-bar');
+    assert.doesNotMatch(bar, /position:\s*sticky/, '.apply-bar is not sticky');
+    assert.match(bar, /flex:\s*none;/, '.apply-bar keeps its height');
+    // stacked below the main area: normal flow, no height limit, no inner scroll
+    const stacked = cssRule('.app-body.is-stacked .settings-col');
+    assert.match(stacked, /position:\s*static;/, 'stacked: the column is in the normal flow');
+    assert.match(stacked, /max-height:\s*none;/, 'stacked: no height limit');
+    assert.match(cssRule('.app-body.is-stacked .settings-scroll'), /overflow-y:\s*visible;/, 'stacked: no inner scroll');
+    // the script tells the CSS how much of the window the header takes
+    assert.match(inlineScript(), /setProperty\('--settings-above'/, 'the script sets --settings-above');
+});
+
+test('the applied settings width leaves the main area its minimum (review 4)', () => {
+    const { settingsColumnLayout } = pageFunctions('settingsColumnLayout');
+    const PAD = 40; // .app-body has 20px of padding on each side
+    const GAP = 16;
+
+    // a width saved by v3.0.1 (up to 640) in a 1200px window: reduced so the main area keeps 520px
+    const wide = settingsColumnLayout('640', 1200 - PAD);
+    assert.strictEqual(wide.stacked, false, '1200px is side by side');
+    assert.ok(wide.width < 640, '640 is reduced at 1200px');
+    assert.strictEqual(1200 - PAD - GAP - wide.width, 520, 'the main area keeps 520px');
+
+    assert.deepStrictEqual(settingsColumnLayout('360', 1440 - PAD), { width: 360, stacked: false }, '360 fits at 1440px');
+    assert.deepStrictEqual(settingsColumnLayout('640', 1440 - PAD), { width: 640, stacked: false }, '640 fits at 1440px');
+    // side by side as long as the minimum width (300) fits next to the main area
+    assert.deepStrictEqual(settingsColumnLayout('640', 520 + GAP + 300), { width: 300, stacked: false }, 'narrowest side by side');
+    assert.deepStrictEqual(settingsColumnLayout('640', 520 + GAP + 299), { width: 640, stacked: true }, 'one pixel less: stacked');
+    assert.deepStrictEqual(settingsColumnLayout('640', 800 - PAD), { width: 640, stacked: true }, '800px: stacked, the saved width is kept');
+    // values outside 300-640 and values that are not numbers
+    assert.strictEqual(settingsColumnLayout('2000', 1920 - PAD).width, 640);
+    assert.strictEqual(settingsColumnLayout('10', 1440 - PAD).width, 300);
+    assert.strictEqual(settingsColumnLayout(null, 1440 - PAD).width, 360);
+    assert.strictEqual(settingsColumnLayout('abc"', 1440 - PAD).width, 360);
+
+    const script = inlineScript();
+    assert.match(script, /window\.addEventListener\('resize', applySettingsLayout\)/, 'the width is clamped again when the window changes size');
+    assert.strictEqual((script.match(/setItem\('stp_settings_width'/g) || []).length, 1, 'only a drag of the divider stores a width');
+    // side by side never wraps on its own: the script decides when the column goes below
+    assert.match(cssRule('.app-body'), /flex-wrap:\s*nowrap;/, '.app-body does not wrap by itself');
+    assert.match(cssRule('.app-body.is-stacked'), /flex-wrap:\s*wrap;/, '.app-body.is-stacked wraps');
+});
+
+test('an unknown saved settings section falls back to main (review 5)', () => {
+    const { settingsSectionKey } = pageFunctions('settingsSectionKey');
+    for (const key of SETTINGS_SECTIONS) assert.strictEqual(settingsSectionKey(key), key);
+    for (const bad of [null, undefined, '', 'x"]', "main'", 'Main', ' main', 'constructor', '__proto__', 'length', '0', 'main,second']) {
+        assert.strictEqual(settingsSectionKey(bad), 'main', JSON.stringify(bad) + ' must open main');
+    }
+    const script = inlineScript();
+    assert.match(script, /openSection\(settingsSectionKey\(saved\)\)/, 'the saved value goes through settingsSectionKey');
+    assert.doesNotMatch(script, /data-sec="' \+ saved/, 'no selector is built from the saved value');
 });
