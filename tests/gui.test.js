@@ -381,3 +381,162 @@ test('apply bar is last in the settings column', () => {
     assert.match(rest, /^<div class="apply-bar">\s*<\/div>\s*$/, 'the apply bar holds only the status and the button and is the last child');
     assert.match(html, /\.apply-bar\s*\{[^}]*position:\s*sticky;\s*bottom:\s*0;/, '.apply-bar is sticky at the bottom');
 });
+
+// --- Task 5: lower panels, legacy colours, review findings of Tasks 3-4 ---
+
+function styleSheet() {
+    const m = html.match(/<style>([\s\S]*?)<\/style>/);
+    assert.ok(m, 'expected a <style> block');
+    return m[1];
+}
+
+// the declarations of the first CSS rule whose selector list is exactly `selector`
+function cssRule(selector) {
+    const esc = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const m = styleSheet().match(new RegExp('(?:^|[}/])\\s*' + esc + '\\s*\\{([^}]*)\\}', 'm'));
+    assert.ok(m, 'expected a CSS rule for ' + selector);
+    return m[1];
+}
+
+function functionBody(name) {
+    const src = inlineScript();
+    const start = src.indexOf('function ' + name + '(');
+    assert.ok(start >= 0, 'expected function ' + name + ' in the script');
+    const next = src.indexOf('\n        function ', start + 1);
+    return src.slice(start, next < 0 ? src.length : next);
+}
+
+test('no hard-coded legacy colours in inline styles', () => {
+    const lower = html.toLowerCase();
+    const found = ['#334155', '#cbd5e1', '#0f172a', '#1e293b'].filter((c) => lower.includes(c));
+    assert.deepStrictEqual(found, [], 'colours of the old theme still in index.html');
+});
+
+test('lower panels: three and three, in the order of the plan', () => {
+    const start = positionOf('<div class="panels" id="panels">');
+    const end = positionOf('</main>');
+    const markup = html.slice(start, end);
+    const order = ['default-presets-grid', 'agenda-list', 'quick-msgs', 'visual-presets-grid', 'logo-container', 'monitor-frame'];
+    const at = order.map((id) => markup.indexOf(' id="' + id + '"'));
+    assert.ok(at.every((p) => p >= 0), 'the six panels sit inside #panels');
+    assert.deepStrictEqual(at.slice().sort((a, b) => a - b), at,
+        'order: Presets, Agenda, Messages, then Visual Presets, Event Logo, Live Monitor');
+    assert.strictEqual((markup.match(/<div class="card">/g) || []).length, 6, 'six panels');
+    const panels = cssRule('.panels');
+    assert.match(panels, /display:\s*flex;/, '.panels is a flex container');
+    assert.match(panels, /flex-wrap:\s*wrap;/, '.panels wraps');
+    assert.match(panels, /gap:\s*12px;/, '.panels has a 12px gap');
+    assert.match(cssRule('.panels > .card'), /flex:\s*1 1 300px;/, 'each panel is flex: 1 1 300px');
+    const title = cssRule('.card-header');
+    assert.match(title, /font-size:\s*11px;/, 'panel titles are 11px');
+    assert.match(title, /text-transform:\s*uppercase;/, 'panel titles are uppercase');
+    assert.match(title, /color:\s*var\(--text-dim\);/, 'panel titles use --text-dim');
+});
+
+const SYNC_SOURCES = ['resolume', 'pixera', 'http', 'osc'];
+
+test('sync groups that are not the active source are locked (finding A)', () => {
+    const sync = sectionMarkup('sync');
+    for (const p of SYNC_SOURCES) {
+        const start = sync.indexOf('data-sync-provider="' + p + '"');
+        assert.ok(start >= 0, 'group of source ' + p);
+        const next = sync.indexOf('<div class="setting-group"', start);
+        const group = sync.slice(start, next < 0 ? sync.length : next);
+        const fields = group.match(/<(?:input|select)\b[^>]*>/g) || [];
+        assert.ok(fields.length > 0, 'group ' + p + ' has fields');
+        // before the settings arrive no source is active, so the markup starts locked
+        assert.deepStrictEqual(fields.filter((f) => !/\sdisabled(\s|>)/.test(f)), [],
+            'fields of group ' + p + ' that are not disabled in the markup');
+        assert.strictEqual((group.match(/data-i18n="sync_locked_hint"/g) || []).length, 1,
+            'group ' + p + ' has one hint line');
+    }
+    const I18N = i18nTable();
+    assert.strictEqual(I18N.en.sync_locked_hint, 'Select this source in Active Source to edit.');
+    assert.strictEqual(I18N.pt.sync_locked_hint, 'Escolha esta fonte em Fonte ativa para editar.');
+    const mark = functionBody('markSyncActiveGroup');
+    assert.match(mark, /\.disabled = !active/, 'markSyncActiveGroup enables the active group and disables the others');
+    assert.match(functionBody('onSyncProviderChange'), /markSyncActiveGroup\(/, 'a change of source updates the groups');
+    assert.match(functionBody('populateSyncSettings'), /markSyncActiveGroup\(/, 'settings from the server update the groups');
+    // what is sent to the server did not change: only the fields of the selected source
+    const save = functionBody('saveSyncSettings');
+    assert.match(save, /var patch = \{ syncProvider: provider \};/, 'saveSyncSettings still starts from the selected source');
+    assert.strictEqual((save.match(/patch\.\w+ = /g) || []).length, 15, 'saveSyncSettings sends the same fields as before');
+});
+
+test('timer and section names in EN and PT (finding B)', () => {
+    const I18N = i18nTable();
+    const names = {
+        strip_main: ['Main Timer', 'Timer Principal'],
+        second_timer: ['Second Timer', 'Timer Secundário'],
+        strip_sync: ['External Sync', 'Sync Externo'],
+        set_sec_system: ['System', 'Sistema']
+    };
+    for (const key of Object.keys(names)) {
+        assert.strictEqual(I18N.en[key], names[key][0], 'I18N.en.' + key);
+        assert.strictEqual(I18N.pt[key], names[key][1], 'I18N.pt.' + key);
+    }
+    const ptValues = Object.keys(I18N.pt).map((k) => I18N.pt[k]);
+    for (const name of ['Timer Principal', 'Timer Secundário', 'Sync Externo', 'Sistema']) {
+        assert.ok(ptValues.includes(name), '"' + name + '" is in I18N.pt');
+    }
+    assert.deepStrictEqual(ptValues.filter((v) => /Segundo Timer/.test(v)), [], 'no PT text still says "Segundo Timer"');
+    // strips and settings section heads take their names from these keys
+    const stripKeys = { 'strip-main': 'strip_main', 'strip-timer2': 'second_timer', 'strip-sync': 'strip_sync' };
+    for (const id of Object.keys(stripKeys)) {
+        assert.ok(stripMarkup(id).includes('<h2 class="strip-name" data-i18n="' + stripKeys[id] + '">'), 'name of ' + id);
+    }
+    const secKeys = { main: 'strip_main', second: 'second_timer', sync: 'strip_sync', system: 'set_sec_system' };
+    for (const sec of Object.keys(secKeys)) {
+        assert.ok(sectionMarkup(sec).includes('<span class="set-section-name" data-i18n="' + secKeys[sec] + '">'),
+            'name of section ' + sec);
+    }
+});
+
+test('indicator chips carry only their name (finding C)', () => {
+    const I18N = i18nTable();
+    const chips = {
+        'btn-bar': ['ind_bar', 'Loading bar', 'Loading bar'],
+        'btn-semaforo': ['ind_semaforo', 'Semáforo', 'Semáforo'],
+        'btn-clock': ['ind_clock', 'Clock', 'Relógio'],
+        'btn-flash': ['ind_flash', 'Flash', 'Flash']
+    };
+    const strip = stripMarkup('strip-main');
+    for (const id of Object.keys(chips)) {
+        const key = chips[id][0];
+        const tag = strip.match(new RegExp('<button id="' + id + '"[^>]*>([^<]*)</button>'));
+        assert.ok(tag, id + ' is a button of strip-main');
+        assert.ok(tag[0].includes('class="chip-toggle"') && tag[0].includes('aria-pressed="false"'), id + ' is a chip toggle with aria-pressed');
+        assert.ok(tag[0].includes('data-i18n="' + key + '"'), id + ' takes its label from ' + key);
+        assert.strictEqual(tag[1], chips[id][1], 'label of ' + id + ' in the markup');
+        assert.strictEqual(I18N.en[key], chips[id][1], 'I18N.en.' + key);
+        assert.strictEqual(I18N.pt[key], chips[id][2], 'I18N.pt.' + key);
+    }
+    // the state is in aria-pressed; the script no longer writes ": ON" / ": OFF" into these four
+    for (const fn of ['updateIndicatorButtons', 'updateClockButton', 'updateFlashButton']) {
+        const body = functionBody(fn);
+        assert.match(body, /setAttribute\('aria-pressed'/, fn + ' sets aria-pressed');
+        assert.doesNotMatch(body, /textContent/, fn + ' does not rewrite the label');
+    }
+});
+
+test('live monitor time scales with its panel (finding D)', () => {
+    assert.match(cssRule('.monitor-preview'), /container-type:\s*inline-size;/, '.monitor-preview is a size container');
+    const time = cssRule('.monitor-time');
+    assert.doesNotMatch(time, /font-size:[^;]*vw/, '.monitor-time is not sized by the window width');
+    assert.match(time, /font-size:[^;]*cqw/, '.monitor-time is sized by the panel width');
+    assert.match(time, /white-space:\s*nowrap;/, '.monitor-time stays on one line');
+    // fonts and formats of any width: the script shrinks the time until it fits the frame
+    assert.match(functionBody('fitMonitorTime'), /scrollWidth/, 'fitMonitorTime measures the time');
+    const script = inlineScript();
+    const start = script.indexOf("socket.on('stateUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /fitMonitorTime\(\);/, 'the time is fitted on each state update');
+    assert.match(script, /ResizeObserver\(fitMonitorTime\)/, 'the time is fitted again when the panel changes width');
+});
+
+test('APPLY spans the apply bar (finding E)', () => {
+    const bar = cssRule('.apply-bar');
+    assert.match(bar, /flex-direction:\s*column;/, 'status and button are stacked');
+    assert.match(bar, /align-items:\s*stretch;/, 'children take the full width');
+    assert.match(cssRule('.apply-bar .btn-primary'), /width:\s*100%;/, 'APPLY is as wide as the bar');
+});

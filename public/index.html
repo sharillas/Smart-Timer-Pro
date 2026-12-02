@@ -188,30 +188,43 @@
         .strip-row .header-btn { height: 32px; padding: 0 12px; white-space: nowrap; }
         .strip-row .header-menu { left: 0; right: auto; }
 
-        /* --- LOWER PANELS --- */
+        /* --- LOWER PANELS: Presets, Agenda, Messages / Visual Presets, Event Logo, Live Monitor --- */
         .panels {
-            display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
-            gap: 12px; align-items: start;
+            display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch;
         }
+        .panels > .card { flex: 1 1 300px; }
 
-        .card { background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card); padding: 24px; min-width: 0; }
-        .card-header {
-            font-size: 12px; text-transform: uppercase; letter-spacing: 2px;
-            color: var(--text); margin-bottom: 16px; font-weight: 700;
+        .card {
+            background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card);
+            padding: 16px 18px; min-width: 0;
+            display: flex; flex-direction: column; gap: 12px;
         }
+        .card-header {
+            margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+            text-transform: uppercase; color: var(--text-dim);
+        }
+        .card-count { font-weight: 400; letter-spacing: 0; }
+        .card-part { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+        .card .setting-hint { margin: 0; }
+        /* lists a script fills: no gap in the panel while they are empty */
+        .preset-grid:empty, .agenda-timeline:empty, .agenda-list:empty, .quick-msgs:empty { display: none; }
+        .mono { font-family: var(--font-mono); }
         .monitor-preview {
             width: 100%; aspect-ratio: 16/6; background: #000;
-            border-radius: var(--radius-card); display: flex; align-items: center; justify-content: center;
+            border-radius: var(--radius-ctl); display: flex; align-items: center; justify-content: center;
             position: relative; overflow: hidden; border: 1px solid var(--border);
+            container-type: inline-size;
         }
         .monitor-preview img {
             position: absolute; max-width: 80%; max-height: 80%;
             object-fit: contain; opacity: 0.8; z-index: 1;
         }
+        /* the time follows the width of its panel (18cqw fits 00:00:00 in a mono font);
+           fitMonitorTime() shrinks it further for wider fonts and longer times */
         .monitor-time {
-            font-family: 'Courier New', monospace; font-size: 5vw;
+            font-family: 'Courier New', monospace; font-size: 18cqw; line-height: 1;
             font-weight: 900; color: #10b981; z-index: 2; position: relative;
-            transition: color 0.3s;
+            white-space: nowrap; transition: color 0.3s;
         }
         .monitor-bar {
             position: absolute; bottom: 8%; left: 12%; width: 76%;
@@ -232,16 +245,19 @@
         }
         .monitor-lamp {
             width: 14px; height: 14px; border-radius: 50%;
-            background: #1e293b; opacity: 0.3; transition: all .3s;
+            background: var(--off); opacity: 0.3; transition: all .3s;
         }
         .monitor-lamp.on-green { background: #10b981; opacity: 1; box-shadow: 0 0 8px rgba(16,185,129,0.8); }
         .monitor-lamp.on-amber { background: #f59e0b; opacity: 1; box-shadow: 0 0 8px rgba(245,158,11,0.8); }
         .monitor-lamp.on-red { background: #ef4444; opacity: 1; box-shadow: 0 0 8px rgba(239,68,68,0.9); animation: pulse 0.6s infinite; }
         .msg-preview {
-            margin-top: 14px; padding: 12px 16px; border-radius: var(--radius-ctl);
+            padding: 10px 12px; border-radius: var(--radius-ctl);
             background: var(--overlay); border-left: 4px solid var(--border);
             display: flex; align-items: center; justify-content: space-between; gap: 12px;
         }
+        .msg-preview-body { flex: 1; min-width: 0; }
+        .msg-preview-label { margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--text-dim); }
+        #msg-text { font-size: 13px; font-weight: 600; font-style: italic; overflow-wrap: anywhere; }
         .msg-badge {
             font-size: 11px; padding: 3px 8px; border-radius: 4px;
             font-weight: 700; letter-spacing: 0.06em; flex-shrink: 0;
@@ -261,17 +277,36 @@
         .btn-label { font-size: 17px; }
         .btn-sm { white-space: normal; overflow-wrap: anywhere; }
         .btn-sm { padding: 12px; border-radius: var(--radius-ctl); font-size: 13px; font-weight: 600; }
-        .preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+        .preset-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
         .preset-grid.cols4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
         .preset-grid.cols3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .btn-preset {
-            background: var(--raised); border: 1px solid var(--border);
-            padding: 14px 6px; border-radius: var(--radius-ctl); color: var(--text); font-weight: 600;
-            cursor: pointer; transition: all 0.15s; font-size: 15px; text-align: center;
-            letter-spacing: 0.4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            width: 100%; height: 40px; background: var(--raised); border: 1px solid var(--border);
+            padding: 0 4px; border-radius: var(--radius-ctl); color: var(--text); font-weight: 600;
+            cursor: pointer; transition: all 0.15s; font-size: 13px; text-align: center;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
         }
         .btn-preset:hover { border-color: var(--accent); }
         #default-presets-grid .btn-preset, #custom-presets-grid .btn-preset { font-family: var(--font-mono); }
+        /* edit (default presets, shown on hover, in the corner) and remove (custom presets, always shown) */
+        .preset-wrap { position: relative; min-width: 0; }
+        .preset-edit, .preset-del {
+            position: absolute; right: 1px; width: 18px; height: 18px; padding: 0;
+            display: flex; align-items: center; justify-content: center;
+            background: none; border: none; border-radius: 4px; cursor: pointer; line-height: 1;
+        }
+        .preset-edit { top: 1px; color: var(--accent); font-size: 11px; opacity: 0; transition: opacity 0.15s; }
+        .preset-wrap:hover .preset-edit, .preset-edit:focus-visible { opacity: 1; }
+        .preset-del { top: 50%; right: 4px; transform: translateY(-50%); color: var(--red); font-size: 14px; }
+        #custom-presets-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        #custom-presets-grid .btn-preset { padding-right: 22px; }
+        /* a preset or a quick message being renamed in place */
+        .inline-edit {
+            width: 100%; height: 40px; padding: 0 10px; background: var(--input-bg);
+            border: 1px solid var(--accent); border-radius: var(--radius-ctl); color: var(--text);
+            font-size: 13px; font-weight: 500; outline: none;
+        }
+        .inline-edit.mono { padding: 0 4px; font-size: 12px; text-align: center; }
         .custom-row { display: flex; gap: 8px; min-width: 0; }
         .custom-input {
             flex: 1; background: var(--input-bg); border: 1px solid var(--border);
@@ -280,52 +315,101 @@
             min-width: 0;
         }
         .custom-input:focus { border-color: var(--accent); }
+        .custom-input:disabled { opacity: 0.5; cursor: not-allowed; }
+        .card .custom-input { height: 40px; padding: 0 12px; font-weight: 500; }
+        /* a field and its button: the button drops below, full width, when the panel is narrow */
+        .card .custom-row { flex-wrap: wrap; }
+        .card .custom-row .custom-input { flex: 999 1 120px; }
+        .card .custom-row .custom-input.agenda-time { flex: 0 1 84px; }
+        .card .custom-row .btn-set { flex: 1 0 auto; }
+        .card .btn-set, .card .btn-go, .card .btn-ghost, .card .btn-danger, .card .btn-primary { height: 40px; }
+        .card .btn-set { padding: 0 14px; font-size: 13px; letter-spacing: 0.02em; }
         .btn-set {
             border: 1px solid transparent; padding: 12px 20px;
             border-radius: var(--radius-ctl); font-weight: 600; cursor: pointer;
             font-size: 12px; letter-spacing: 1px; white-space: nowrap;
         }
+        /* message field and SHOW/HIDE on one row; the button drops below in a narrow panel */
+        .msg-row { display: flex; flex-wrap: wrap; gap: 8px; }
         .msg-input {
-            width: 100%; background: var(--input-bg); border: 1px solid var(--border);
-            border-radius: var(--radius-ctl); color: var(--text); padding: 12px; font-size: 14px;
-            outline: none; margin-bottom: 10px;
+            flex: 999 1 170px; min-width: 0; height: 40px; background: var(--input-bg); border: 1px solid var(--border);
+            border-radius: var(--radius-ctl); color: var(--text); padding: 0 12px; font-size: 14px;
+            outline: none;
         }
         .msg-input:focus { border-color: var(--accent); }
         .btn-toggle {
-            width: 100%; padding: 14px; border-radius: var(--radius-ctl); font-weight: 600;
-            cursor: pointer; border: 1px solid transparent; font-size: 14px; letter-spacing: 1px;
-            margin-bottom: 14px; transition: all 0.15s;
+            flex: 1 0 auto; height: 40px; padding: 0 14px; border-radius: var(--radius-ctl); font-weight: 600;
+            cursor: pointer; border: 1px solid transparent; font-size: 13px; letter-spacing: 0.02em;
+            white-space: nowrap; transition: all 0.15s;
         }
         .bank-header {
-            display: flex; justify-content: space-between; align-items: center;
-            margin-bottom: 10px;
+            display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;
         }
         .btn-save {
-            border: 1px solid transparent; padding: 6px 14px;
-            border-radius: var(--radius-ctl); font-size: 11px; font-weight: 600; cursor: pointer;
-            letter-spacing: 0.5px;
+            border: 1px solid transparent; height: 32px; padding: 0 12px;
+            border-radius: var(--radius-ctl); font-size: 12px; font-weight: 600; cursor: pointer;
+            letter-spacing: 0.02em; white-space: nowrap;
         }
+        .quick-msgs { display: flex; flex-direction: column; gap: 8px; }
+        .msg-bank-wrapper { position: relative; }
         .msg-bank-item {
-            width: 100%; background: var(--card); border: 1px solid var(--border);
-            padding: 12px 40px 12px 16px; border-radius: var(--radius-ctl); color: var(--text);
-            font-weight: 600; cursor: pointer; transition: all 0.15s;
+            width: 100%; height: 40px; background: transparent; border: 1px solid var(--border);
+            padding: 0 60px 0 12px; border-radius: var(--radius-ctl); color: var(--text);
+            font-weight: 500; cursor: pointer; transition: all 0.15s;
             position: relative; text-align: left; font-size: 13px;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
         .msg-bank-item:hover { border-color: var(--accent); }
-        .msg-delete {
-            position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
-            background: none; border: none; color: var(--red); font-size: 18px;
-            cursor: pointer; opacity: 0; transition: opacity 0.15s; padding: 0 4px;
+        .msg-edit, .msg-delete {
+            position: absolute; top: 50%; transform: translateY(-50%);
+            background: none; border: none; cursor: pointer; padding: 2px 4px;
+            opacity: 0; transition: opacity 0.15s;
         }
-        .msg-bank-wrapper:hover .msg-delete { opacity: 0.7; }
-        .msg-delete:hover { opacity: 1; }
+        .msg-edit { right: 32px; color: var(--accent); font-size: 14px; }
+        .msg-delete { right: 8px; color: var(--red); font-size: 18px; line-height: 1; }
+        .msg-bank-wrapper:hover .msg-edit, .msg-bank-wrapper:hover .msg-delete { opacity: 0.8; }
+        .msg-edit:hover, .msg-delete:hover, .msg-edit:focus-visible, .msg-delete:focus-visible { opacity: 1; }
+        /* agenda: timeline, session in progress, list of sessions */
+        .agenda-timeline { display: flex; gap: 3px; height: 8px; }
+        .agenda-seg { height: 100%; border-radius: 4px; background: var(--border); cursor: default; }
+        .agenda-seg.is-done { background: var(--off); }
+        .agenda-seg.is-current { background: var(--green); }
+        .agenda-current {
+            padding: 9px 10px; border-radius: var(--radius-ctl);
+            background: var(--accent-glow); border: 1px solid var(--tag-a);
+        }
+        .agenda-current-label { margin-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--tag-a); }
+        .agenda-current-name { font-size: 13px; font-weight: 600; }
+        .agenda-list { display: flex; flex-direction: column; gap: 6px; }
+        .agenda-row {
+            display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 6px 0 12px;
+            border: 1px solid var(--border); border-radius: var(--radius-ctl);
+        }
+        .agenda-row-name { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .agenda-row-time { font: 500 13px var(--font-mono); color: var(--text-dim); }
+        .agenda-row-btn {
+            flex: none; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--radius-ctl);
+            background: none; font-size: 12px; cursor: pointer;
+        }
+        .agenda-row-btn.agenda-play { background: rgba(108,196,155,0.16); color: var(--green); }
+        .agenda-row-btn.agenda-del { color: var(--red); }
+        .agenda-row-btn:hover { filter: brightness(1.15); }
+        .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-dim); cursor: pointer; }
+        .check-row input { accent-color: var(--accent); }
+        .agenda-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+        .agenda-actions button { padding: 0 6px; overflow: hidden; text-overflow: ellipsis; }
+        /* visual presets: one row per slot */
+        .vp-list { display: flex; flex-direction: column; gap: 8px; }
+        .vp-row { display: flex; align-items: center; gap: 8px; }
+        .card .vp-row .custom-input { flex: 1; height: 36px; padding: 0 10px; font-size: 13px; font-weight: 400; }
+        .card .vp-row button { flex: none; height: 36px; padding: 0 12px; font-size: 12px; }
         .logo-section { margin-top: 16px; }
         .logo-preview {
             width: 100%; height: 80px; background: #000; border: 1px solid var(--border);
-            border-radius: var(--radius-ctl); margin-bottom: 10px; display: flex;
+            border-radius: var(--radius-ctl); display: flex;
             align-items: center; justify-content: center; overflow: hidden; position: relative;
         }
+        .logo-upload { flex: 1; min-width: 0; }
         .logo-preview img { max-width: 80%; max-height: 80%; object-fit: contain; }
         .logo-empty { color: var(--text-dim); font-size: 11px; letter-spacing: 1px; }
         .hidden { display: none !important; }
@@ -422,6 +506,8 @@
             font: 600 10px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase;
         }
         .setting-group.is-active .set-tag { display: inline-flex; }
+        /* the groups of the other sources are locked and say how to unlock them */
+        .setting-group.is-active > .sync-locked-hint { display: none; }
         .setting-sub {
             font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
             text-transform: uppercase; color: var(--text-dim);
@@ -434,12 +520,13 @@
         /* APPLY stays in view at the bottom of the column */
         .apply-bar {
             position: sticky; bottom: 0; z-index: 2; margin-top: auto;
-            display: flex; align-items: center; gap: 12px;
+            display: flex; flex-direction: column; align-items: stretch; gap: 8px;
             padding: 14px 0 16px; border-top: 1px solid var(--border); background: var(--card);
             border-radius: 0 0 var(--radius-card) var(--radius-card);
         }
-        #apply-status { flex: 1; min-width: 0; font-size: 12px; color: var(--text-dim); }
-        .apply-bar .btn-primary { height: 44px; min-width: 110px; }
+        #apply-status { min-width: 0; font-size: 12px; color: var(--text-dim); }
+        #apply-status:empty { display: none; }
+        .apply-bar .btn-primary { width: 100%; height: 44px; }
         .setting-row {
             display: flex; align-items: center; justify-content: space-between;
             gap: 10px; flex-wrap: wrap;
@@ -601,7 +688,7 @@
             .app-header { padding: 10px 12px; }
             .app-body { padding: 12px; }
             .app-footer { padding: 0 12px 12px; }
-            .card { padding: 16px; }
+            .card { padding: 14px; }
             .brand-text { display: none; }
             .btn { height: 92px; }
             .btn-label { font-size: 15px; }
@@ -670,10 +757,10 @@
                             </div>
                         </div>
                         <div class="strip-row">
-                            <button id="btn-bar" onclick="toggleIndicator('bar')" class="chip-toggle" aria-pressed="false">LOADING BAR: OFF</button>
-                            <button id="btn-semaforo" onclick="toggleIndicator('semaforo')" class="chip-toggle" aria-pressed="false">SEMÁFORO: OFF</button>
-                            <button id="btn-clock" onclick="toggleClock()" class="chip-toggle" aria-pressed="false">SHOW CLOCK: OFF</button>
-                            <button id="btn-flash" onclick="toggleFlash()" class="chip-toggle" aria-pressed="false">FLASH: OFF</button>
+                            <button id="btn-bar" onclick="toggleIndicator('bar')" class="chip-toggle" aria-pressed="false" data-i18n="ind_bar">Loading bar</button>
+                            <button id="btn-semaforo" onclick="toggleIndicator('semaforo')" class="chip-toggle" aria-pressed="false" data-i18n="ind_semaforo">Semáforo</button>
+                            <button id="btn-clock" onclick="toggleClock()" class="chip-toggle" aria-pressed="false" data-i18n="ind_clock">Clock</button>
+                            <button id="btn-flash" onclick="toggleFlash()" class="chip-toggle" aria-pressed="false" data-i18n="ind_flash">Flash</button>
                         </div>
                         <div class="strip-row">
                             <span class="strip-label" data-i18n="strip_output">Output</span>
@@ -755,25 +842,74 @@
                 </section>
             </div>
 
-            <!-- LOWER PANELS -->
+            <!-- LOWER PANELS: Presets, Agenda, Messages / Visual Presets, Event Logo, Live Monitor -->
             <div class="panels" id="panels">
                 <div class="card">
                     <div class="card-header" data-i18n="custom_quick_presets">Custom Quick Presets</div>
                     <div id="default-presets-grid" class="preset-grid"></div>
-                    <div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border)">
-                        <div class="card-header" style="margin-bottom:8px"><span data-i18n="custom_presets">Custom Presets</span> <span id="preset-count" style="font-weight:400;color:var(--text-dim)"></span></div>
+                    <div class="card-part">
+                        <div class="card-header"><span data-i18n="custom_presets">Custom Presets</span> <span id="preset-count" class="card-count"></span></div>
                         <div class="custom-row">
-                            <input type="text" id="custom-preset-time" placeholder="HH:MM:SS (ex: 00:33:15)" class="custom-input" style="font-family:monospace">
+                            <input type="text" id="custom-preset-time" placeholder="HH:MM:SS (ex: 00:33:15)" class="custom-input mono">
                             <button onclick="addCustomPreset()" class="btn-set" data-i18n="add">ADD</button>
                         </div>
-                        <div id="custom-presets-grid" class="preset-grid" style="margin-top:10px;margin-bottom:0"></div>
+                        <div id="custom-presets-grid" class="preset-grid"></div>
                     </div>
                 </div>
 
                 <div class="card">
+                    <div class="card-header"><span data-i18n="agenda">Agenda / Rundown</span> <span id="agenda-count" class="card-count"></span></div>
+                    <div id="agenda-timeline" class="agenda-timeline"></div>
+                    <div id="agenda-current" class="agenda-current hidden">
+                        <div class="agenda-current-label" data-i18n="now_playing">NOW PLAYING</div>
+                        <div class="agenda-current-name" id="agenda-current-name"></div>
+                    </div>
+                    <div id="agenda-list" class="agenda-list"></div>
+                    <div class="custom-row">
+                        <input type="text" id="agenda-name" class="custom-input" data-i18n-ph="session_name_ph" placeholder="Session name...">
+                        <input type="text" id="agenda-time" placeholder="MM:SS" class="custom-input mono agenda-time">
+                        <button onclick="addAgendaItem()" class="btn-set" data-i18n="add">ADD</button>
+                    </div>
+                    <label class="check-row">
+                        <input type="checkbox" id="agenda-autonext" checked onchange="setAgendaAutoNext(this.checked)"> <span data-i18n="auto_advance">Auto-advance to next session</span>
+                    </label>
+                    <div class="agenda-actions">
+                        <button onclick="agendaStart()" class="btn-go" data-i18n="start">▶ START</button>
+                        <button onclick="agendaNext()" class="btn-ghost" data-i18n="next">NEXT ⏭</button>
+                        <button onclick="agendaStop()" class="btn-danger" data-i18n="stop">STOP</button>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header" data-i18n="messaging">Messaging Control</div>
+                    <div class="msg-row">
+                        <input type="text" id="msg-input" class="msg-input" data-i18n-ph="msg_placeholder" placeholder="Type custom message..." oninput="updateMessage()">
+                        <button id="btn-msg-toggle" title="Atalho: M" onclick="toggleMessage()" class="btn-toggle btn-msg-hide" data-i18n="show_message">SHOW MESSAGE</button>
+                    </div>
+                    <div class="bank-header">
+                        <div class="card-header"><span data-i18n="quick_messages">Quick Messages</span> <span id="msg-count" class="card-count">(0/5)</span></div>
+                        <button id="btn-save-msg" onclick="saveQuickMessage()" class="btn-save" data-i18n="add_quick_message">+ ADD QUICK MESSAGE</button>
+                    </div>
+                    <div id="quick-msgs" class="quick-msgs"></div>
+                </div>
+
+                <div class="card">
                     <div class="card-header" data-i18n="visual_presets">Visual Presets</div>
-                    <div id="visual-presets-grid" style="display:flex;flex-direction:column;gap:8px"></div>
+                    <div id="visual-presets-grid" class="vp-list"></div>
                     <p class="setting-hint" data-i18n="visual_presets_hint">Save the current look (background, fonts, colors) to a slot and apply it anytime.</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header" data-i18n="event_logo">Event Logo</div>
+                    <div class="logo-preview" id="logo-container">
+                        <span class="logo-empty" id="logo-empty" data-i18n="no_logo">No Logo Uploaded</span>
+                        <img id="logo-img" src="" class="hidden">
+                    </div>
+                    <div class="custom-row">
+                        <input type="file" id="logo-input" accept="image/*" class="hidden" onchange="uploadLogo(this)">
+                        <button onclick="document.getElementById('logo-input').click()" class="btn-primary logo-upload" data-i18n="upload_logo">UPLOAD LOGO</button>
+                        <button onclick="clearLogo()" class="btn-danger" aria-label="Remove logo">✕</button>
+                    </div>
                 </div>
 
                 <div class="card">
@@ -789,59 +925,12 @@
                         </div>
                     </div>
                     <div class="msg-preview">
-                        <div style="flex:1">
-                            <div style="font-size:10px;color:var(--text-dim);margin-bottom:4px" data-i18n="message_preview">MESSAGE PREVIEW</div>
-                            <div id="msg-text" style="font-weight:600;font-style:italic" data-i18n="no_message_set">No message set</div>
+                        <div class="msg-preview-body">
+                            <div class="msg-preview-label" data-i18n="message_preview">MESSAGE PREVIEW</div>
+                            <div id="msg-text" data-i18n="no_message_set">No message set</div>
                         </div>
                         <span id="msg-badge" class="msg-badge badge-off" data-i18n="off_air">OFF AIR</span>
                     </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header" data-i18n="event_logo">Event Logo</div>
-                    <div class="logo-preview" id="logo-container">
-                        <span class="logo-empty" id="logo-empty" data-i18n="no_logo">No Logo Uploaded</span>
-                        <img id="logo-img" src="" class="hidden">
-                    </div>
-                    <div class="custom-row">
-                        <input type="file" id="logo-input" accept="image/*" class="hidden" onchange="uploadLogo(this)">
-                        <button onclick="document.getElementById('logo-input').click()" class="btn-set" style="flex:1;padding:12px" data-i18n="upload_logo">UPLOAD LOGO</button>
-                        <button onclick="clearLogo()" class="btn-set" style="background:transparent;color:var(--red);border-color:var(--danger-border);flex:none;padding:0 20px">✕</button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header"><span data-i18n="agenda">Agenda / Rundown</span> <span id="agenda-count" style="font-weight:400;color:var(--text-dim)"></span></div>
-                    <div id="agenda-timeline" style="display:flex;gap:3px;height:14px;margin-bottom:12px"></div>
-                    <div id="agenda-current" class="hidden" style="background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:10px 14px;margin-bottom:12px">
-                        <div style="font-size:10px;color:var(--text-dim);letter-spacing:1px;margin-bottom:4px" data-i18n="now_playing">NOW PLAYING</div>
-                        <div style="font-weight:700" id="agenda-current-name"></div>
-                    </div>
-                    <div id="agenda-list" style="display:flex;flex-direction:column;gap:6px;margin-bottom:12px"></div>
-                    <div class="custom-row" style="margin-bottom:10px">
-                        <input type="text" id="agenda-name" class="custom-input" data-i18n-ph="session_name_ph" placeholder="Session name...">
-                        <input type="text" id="agenda-time" placeholder="MM:SS" class="custom-input" style="font-family:monospace;max-width:90px">
-                        <button onclick="addAgendaItem()" class="btn-set" data-i18n="add">ADD</button>
-                    </div>
-                    <label style="display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-dim);margin-bottom:12px;cursor:pointer">
-                        <input type="checkbox" id="agenda-autonext" checked onchange="setAgendaAutoNext(this.checked)"> <span data-i18n="auto_advance">Auto-advance to next session</span>
-                    </label>
-                    <div class="btn-grid" style="grid-template-columns:1fr 1fr 1fr">
-                        <button onclick="agendaStart()" class="btn btn-start btn-sm" style="height:44px" data-i18n="start">▶ START</button>
-                        <button onclick="agendaNext()" class="btn btn-add btn-sm" style="height:44px" data-i18n="next">NEXT ⏭</button>
-                        <button onclick="agendaStop()" class="btn btn-reset btn-sm" style="height:44px" data-i18n="stop">STOP</button>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <div class="card-header" data-i18n="messaging">Messaging Control</div>
-                    <input type="text" id="msg-input" class="msg-input" data-i18n-ph="msg_placeholder" placeholder="Type custom message..." oninput="updateMessage()">
-                    <button id="btn-msg-toggle" title="Atalho: M" onclick="toggleMessage()" class="btn-toggle btn-msg-hide" data-i18n="show_message">SHOW MESSAGE</button>
-                    <div class="bank-header">
-                        <div class="card-header" style="margin-bottom:0"><span data-i18n="quick_messages">Quick Messages</span> <span id="msg-count" style="color:var(--text-dim);font-weight:400">(0/5)</span></div>
-                        <button id="btn-save-msg" onclick="saveQuickMessage()" class="btn-save" data-i18n="add_quick_message">+ ADD QUICK MESSAGE</button>
-                    </div>
-                    <div id="quick-msgs" style="display:flex;flex-direction:column;gap:6px"></div>
                 </div>
             </div>
         </main>
@@ -1187,26 +1276,28 @@
                     </div>
                     <div class="setting-group" data-sync-provider="resolume">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Resolume</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-resolume-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" style="max-width:90px" onchange="saveSyncSettings()">
+                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()" disabled>
+                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" style="max-width:90px" onchange="saveSyncSettings()" disabled>
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-target" class="custom-input" style="flex:1" onchange="saveSyncSettings()"></select>
+                                <select id="sync-target" class="custom-input" style="flex:1" onchange="saveSyncSettings()" disabled></select>
                             </div>
                         </div>
                     </div>
                     <div class="setting-group" data-sync-provider="pixera">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera (TCP API)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-pixera-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" style="max-width:90px" onchange="saveSyncSettings()">
+                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()" disabled>
+                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" style="max-width:90px" onchange="saveSyncSettings()" disabled>
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" onchange="saveSyncSettings()">
-                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" onchange="saveSyncSettings()">
+                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" onchange="saveSyncSettings()" disabled>
+                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" onchange="saveSyncSettings()" disabled>
                                     <option value="delimiter">JSON/TCP(dl) 0xPX</option>
                                     <option value="header">JSON/TCP pxr1</option>
                                 </select>
@@ -1215,29 +1306,31 @@
                     </div>
                     <div class="setting-group" data-sync-provider="http">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera / Watchout (HTTP)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-http-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." onchange="saveSyncSettings()">
+                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." onchange="saveSyncSettings()" disabled>
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
+                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" onchange="saveSyncSettings()" disabled>
+                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()" disabled>
                             </div>
                         </div>
                     </div>
                     <div class="setting-group" data-sync-provider="osc">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">OSC</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-osc-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" style="max-width:90px" onchange="saveSyncSettings()">
-                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" onchange="saveSyncSettings()">
+                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" style="max-width:90px" onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" onchange="saveSyncSettings()" disabled>
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-osc-mode" class="custom-input" style="flex:1" onchange="saveSyncSettings()">
+                                <select id="sync-osc-mode" class="custom-input" style="flex:1" onchange="saveSyncSettings()" disabled>
                                     <option value="position" data-i18n="sync_mode_position">Position (0-1) + duration</option>
                                     <option value="seconds" data-i18n="sync_mode_seconds">Remaining seconds</option>
                                 </select>
-                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
+                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()" disabled>
                             </div>
                         </div>
                     </div>
@@ -1706,7 +1799,12 @@
                 grp_webhook_osc: 'Webhook & OSC (output)',
                 grp_updates: 'Updates',
                 thresholds_note: 'These also apply to the Second Timer.',
-                sync_active: 'active'
+                sync_active: 'active',
+                sync_locked_hint: 'Select this source in Active Source to edit.',
+                ind_bar: 'Loading bar',
+                ind_semaforo: 'Semáforo',
+                ind_clock: 'Clock',
+                ind_flash: 'Flash'
             },
             pt: {
                 external_display: 'ECRÃ EXTERNO',
@@ -1799,8 +1897,8 @@
                 sync_url_ph: 'http://ip/api/...',
                 sync_now: 'SYNC NOW',
                 sync_open_display: 'ABRIR ECRÃ',
-                second_timer: 'Segundo Timer',
-                timer2_settings: 'Ecrã do Segundo Timer',
+                second_timer: 'Timer Secundário',
+                timer2_settings: 'Ecrã do Timer Secundário',
                 open_display: 'ABRIR ECRÃ',
                 set: 'DEFINIR',
                 sync_test: 'TESTAR LIGAÇÃO',
@@ -1837,8 +1935,13 @@
                 grp_access_pin: 'PIN de acesso',
                 grp_webhook_osc: 'Webhook e OSC (saída)',
                 grp_updates: 'Atualizações',
-                thresholds_note: 'Também valem para o Segundo Timer.',
-                sync_active: 'ativa'
+                thresholds_note: 'Também valem para o Timer Secundário.',
+                sync_active: 'ativa',
+                sync_locked_hint: 'Escolha esta fonte em Fonte ativa para editar.',
+                ind_bar: 'Loading bar',
+                ind_semaforo: 'Semáforo',
+                ind_clock: 'Relógio',
+                ind_flash: 'Flash'
             }
         };
 
@@ -2283,12 +2386,11 @@
             var action = (cur === type) ? 'off' : 'on';
             fetchApi('/api/indicator?type=' + type + '&action=' + action + (apiPin ? '&pin=' + encodeURIComponent(apiPin) : ''));
         }
+        // the four indicator chips keep their name; on/off is aria-pressed (and the pressed style)
         function updateIndicatorButtons(val) {
             var barBtn = document.getElementById('btn-bar');
             var semBtn = document.getElementById('btn-semaforo');
-            barBtn.textContent = t('loading_bar') + ': ' + t(val === 'bar' ? 'on' : 'off');
             barBtn.setAttribute('aria-pressed', val === 'bar' ? 'true' : 'false');
-            semBtn.textContent = t('semaforo') + ': ' + t(val === 'semaforo' ? 'on' : 'off');
             semBtn.setAttribute('aria-pressed', val === 'semaforo' ? 'true' : 'false');
         }
 
@@ -2323,11 +2425,16 @@
             });
         }
 
-        // the group of the source in use shows the "active" tag; the other groups stay reachable
+        // the group of the source in use shows the "active" tag and can be edited; the groups of the
+        // other sources stay readable but locked, because saveSyncSettings only sends the fields of
+        // the selected source (a value typed in another group would not be stored)
         function markSyncActiveGroup(p) {
             var groups = document.querySelectorAll('.setting-group[data-sync-provider]');
             for (var i = 0; i < groups.length; i++) {
-                groups[i].classList.toggle('is-active', groups[i].getAttribute('data-sync-provider') === p);
+                var active = groups[i].getAttribute('data-sync-provider') === p;
+                groups[i].classList.toggle('is-active', active);
+                var fields = groups[i].querySelectorAll('input, select');
+                for (var j = 0; j < fields.length; j++) fields[j].disabled = !active;
             }
         }
 
@@ -2615,7 +2722,6 @@
         function updateFlashButton(val) {
             var btn = document.getElementById('btn-flash');
             if (!btn) return;
-            btn.textContent = val ? 'FLASH: ON' : 'FLASH: OFF';
             btn.setAttribute('aria-pressed', val ? 'true' : 'false');
         }
 
@@ -2631,12 +2737,11 @@
                 (function(index) {
                     var preset = slots[index];
                     var row = document.createElement('div');
-                    row.style.cssText = 'display:flex;align-items:center;gap:8px';
+                    row.className = 'vp-row';
 
                     var nameInput = document.createElement('input');
                     nameInput.type = 'text';
                     nameInput.className = 'custom-input';
-                    nameInput.style.cssText = 'flex:1;padding:8px 10px;font-size:12px';
                     nameInput.placeholder = 'Slot ' + (index + 1);
                     nameInput.value = preset ? preset.name : '';
                     nameInput.onchange = function() {
@@ -2653,8 +2758,7 @@
                     };
 
                     var saveBtn = document.createElement('button');
-                    saveBtn.className = 'btn-set';
-                    saveBtn.style.cssText = 'padding:8px 12px;font-size:11px;flex:none';
+                    saveBtn.className = 'btn-ghost';
                     saveBtn.textContent = 'SAVE';
                     saveBtn.title = 'Save current look to this slot';
                     saveBtn.onclick = function() {
@@ -2672,8 +2776,7 @@
                     };
 
                     var applyBtn = document.createElement('button');
-                    applyBtn.className = 'btn-set';
-                    applyBtn.style.cssText = 'padding:8px 12px;font-size:11px;flex:none;background:var(--accent)';
+                    applyBtn.className = 'btn-primary';
                     applyBtn.textContent = 'APPLY';
                     applyBtn.onclick = function() {
                         if (!preset) return;
@@ -2699,7 +2802,6 @@
         function updateClockButton(val) {
             var btn = document.getElementById('btn-clock');
             if (!btn) return;
-            btn.textContent = val ? 'SHOW CLOCK: ON' : 'SHOW CLOCK: OFF';
             btn.setAttribute('aria-pressed', val ? 'true' : 'false');
         }
 
@@ -2745,16 +2847,15 @@
             if (count) count.textContent = list.length ? '(' + list.length + ')' : '';
             list.forEach(function(p, index) {
                 var wrapper = document.createElement('div');
-                wrapper.style.position = 'relative';
+                wrapper.className = 'preset-wrap';
                 var btn = document.createElement('button');
                 btn.className = 'btn-preset';
-                btn.style.cssText = 'width:100%;position:relative;padding-right:22px';
                 btn.textContent = p.label || presetLabel(p.seconds);
                 btn.dataset.sec = p.seconds;
                 btn.onclick = function() { resetTime(p.seconds); };
                 var del = document.createElement('button');
                 del.innerHTML = '&times;';
-                del.style.cssText = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#ef4444;font-size:14px;cursor:pointer;line-height:1;padding:0;';
+                del.className = 'preset-del';
                 del.onclick = function(e) { e.stopPropagation(); removeCustomPreset(index); };
                 wrapper.appendChild(btn);
                 wrapper.appendChild(del);
@@ -2769,22 +2870,18 @@
             var list = presets || [];
             list.forEach(function(p, index) {
                 var wrapper = document.createElement('div');
-                wrapper.style.position = 'relative';
+                wrapper.className = 'preset-wrap';
 
                 var btn = document.createElement('button');
                 btn.className = 'btn-preset';
-                btn.style.cssText = 'width:100%;position:relative;padding-right:20px';
                 btn.textContent = presetLabel(p.seconds);
                 btn.dataset.sec = p.seconds;
                 btn.onclick = function() { resetTime(p.seconds); };
 
                 var edit = document.createElement('button');
                 edit.innerHTML = '&#9998;';
-                edit.style.cssText = 'position:absolute;right:6px;top:50%;transform:translateY(-50%);background:none;border:none;color:#60a5fa;font-size:12px;cursor:pointer;opacity:0;transition:opacity 0.15s;line-height:1;padding:0;';
+                edit.className = 'preset-edit';
                 edit.onclick = function(e) { e.stopPropagation(); editDefaultPreset(index, p); };
-
-                wrapper.onmouseover = function() { edit.style.opacity = '0.8'; };
-                wrapper.onmouseout = function() { edit.style.opacity = '0'; };
 
                 wrapper.appendChild(btn);
                 wrapper.appendChild(edit);
@@ -2808,7 +2905,7 @@
             var input = document.createElement('input');
             input.type = 'text';
             input.value = secondsToHMS(preset.seconds);
-            input.style.cssText = 'width:100%;background:#0f172a;border:1px solid var(--accent);border-radius:10px;color:#fff;padding:10px;font-size:12px;font-family:monospace;text-align:center;outline:none;';
+            input.className = 'inline-edit mono';
             btn.replaceWith(input);
             input.focus();
             input.select();
@@ -2884,6 +2981,35 @@
                        sec.toString().padStart(2, '0');
             }
             return sign + m.toString().padStart(2, '0');
+        }
+
+        // The monitor time always fits its frame. The CSS size follows the panel width; a wider font
+        // or a longer time is shrunk here until it fits. Measured again only when the text, the font
+        // or the frame width changes.
+        var monitorFitKey = '';
+        function fitMonitorTime() {
+            var mt = document.getElementById('monitor-time');
+            var mf = document.getElementById('monitor-frame');
+            if (!mt || !mf || mt.classList.contains('hidden')) return;
+            var key = mt.textContent + '|' + mt.style.fontFamily + '|' + mf.clientWidth;
+            if (key === monitorFitKey) return;
+            monitorFitKey = key;
+            mt.style.fontSize = '';
+            var room = mf.clientWidth * 0.9;
+            var width = mt.scrollWidth;
+            if (room > 0 && width > room) {
+                var base = parseFloat(getComputedStyle(mt).fontSize);
+                mt.style.fontSize = (Math.floor(base * room / width * 10) / 10) + 'px';
+            }
+        }
+        if (window.ResizeObserver) {
+            new ResizeObserver(fitMonitorTime).observe(document.getElementById('monitor-frame'));
+        } else {
+            window.addEventListener('resize', fitMonitorTime);
+        }
+        // a display font that finishes loading changes the width of the same text
+        if (document.fonts && document.fonts.addEventListener) {
+            document.fonts.addEventListener('loadingdone', function() { monitorFitKey = ''; fitMonitorTime(); });
         }
 
         function renderMonitorIndicator(s) {
@@ -3094,6 +3220,8 @@
                 }
             }
 
+            fitMonitorTime();
+
             // Monitor indicator (bar/semaforo)
             renderMonitorIndicator(s);
 
@@ -3132,7 +3260,6 @@
             msgs.forEach(function(msg, index) {
                 var wrapper = document.createElement('div');
                 wrapper.className = 'msg-bank-wrapper';
-                wrapper.style.position = 'relative';
 
                 var btn = document.createElement('button');
                 btn.className = 'msg-bank-item';
@@ -3141,7 +3268,7 @@
 
                 var editBtn = document.createElement('button');
                 editBtn.innerHTML = '&#9998;';
-                editBtn.style.cssText = 'position:absolute;right:32px;top:50%;transform:translateY(-50%);background:none;border:none;color:#60a5fa;font-size:14px;cursor:pointer;opacity:0;transition:opacity 0.15s;padding:2px 4px;';
+                editBtn.className = 'msg-edit';
                 editBtn.title = 'Edit message';
                 editBtn.onclick = function(e) {
                     e.stopPropagation();
@@ -3151,11 +3278,7 @@
                 var del = document.createElement('button');
                 del.className = 'msg-delete';
                 del.textContent = '\u00d7';
-                del.style.right = '10px';
                 del.onclick = function(e) { e.stopPropagation(); api('messages/remove', '?index=' + index); };
-
-                wrapper.onmouseover = function() { editBtn.style.opacity = '0.8'; del.style.opacity = '0.8'; };
-                wrapper.onmouseout = function() { editBtn.style.opacity = '0'; del.style.opacity = '0'; };
 
                 wrapper.appendChild(btn);
                 wrapper.appendChild(editBtn);
@@ -3174,7 +3297,7 @@
             var input = document.createElement('input');
             input.type = 'text';
             input.value = currentText;
-            input.style.cssText = 'width:100%;background:#0f172a;border:1px solid var(--accent);border-radius:10px;color:#fff;padding:10px 40px 10px 16px;font-size:13px;font-weight:600;outline:none;';
+            input.className = 'inline-edit';
             btn.replaceWith(input);
             input.focus();
             input.select();
@@ -3243,29 +3366,29 @@
             (items || []).forEach(function(item) { total += item.seconds; });
             (items || []).forEach(function(item, index) {
                 var row = document.createElement('div');
-                row.style.cssText = 'display:flex;align-items:center;gap:8px;background:rgba(30,41,59,0.6);border:1px solid var(--border);border-radius:8px;padding:8px 10px';
+                row.className = 'agenda-row';
 
                 var nameEl = document.createElement('span');
-                nameEl.style.cssText = 'flex:1;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+                nameEl.className = 'agenda-row-name';
                 nameEl.textContent = (index + 1) + '. ' + item.name;
                 row.appendChild(nameEl);
 
                 var timeEl = document.createElement('span');
-                timeEl.style.cssText = 'font-family:monospace;font-size:12px;color:var(--text-dim)';
+                timeEl.className = 'agenda-row-time';
                 timeEl.textContent = secondsToHMS(item.seconds);
                 row.appendChild(timeEl);
 
                 var playBtn = document.createElement('button');
                 playBtn.innerHTML = '▶';
                 playBtn.title = 'Start agenda at this session';
-                playBtn.style.cssText = 'background:rgba(16,185,129,0.15);border:none;color:var(--green);border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px';
+                playBtn.className = 'agenda-row-btn agenda-play';
                 playBtn.onclick = function() { agendaStart(index); };
                 row.appendChild(playBtn);
 
                 var delBtn = document.createElement('button');
                 delBtn.innerHTML = '✕';
                 delBtn.title = 'Remove';
-                delBtn.style.cssText = 'background:none;border:none;color:#ef4444;border-radius:6px;padding:4px 8px;cursor:pointer;font-size:12px';
+                delBtn.className = 'agenda-row-btn agenda-del';
                 delBtn.onclick = function() { api('agenda/remove', '?index=' + index); };
                 row.appendChild(delBtn);
 
@@ -3288,10 +3411,11 @@
             agendaItems.forEach(function(item, index) {
                 var seg = document.createElement('div');
                 var w = Math.max(2, (item.seconds / total) * 100);
-                seg.style.cssText = 'flex:' + w + ' 0 0;background:#334155;border-radius:4px;height:100%;cursor:default;';
+                seg.className = 'agenda-seg';
+                seg.style.flex = w + ' 0 0';
                 seg.title = item.name + ' (' + secondsToHMS(item.seconds) + ')';
-                if (index === currentIndex) seg.style.background = 'var(--green)';
-                else if (index < currentIndex) seg.style.background = '#475569';
+                if (index === currentIndex) seg.classList.add('is-current');
+                else if (index < currentIndex) seg.classList.add('is-done');
                 tl.appendChild(seg);
             });
         }
