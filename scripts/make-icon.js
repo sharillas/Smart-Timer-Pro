@@ -3,7 +3,8 @@
 //   assets/icon.svg       -> full icon, 48px and up
 //   assets/icon-32.svg    -> simplified icon, 32-47px
 //   assets/icon-16.svg    -> ring only, below 32px
-//   assets/icon-white.svg -> public/images/logo.png (in-app header, white)
+//   assets/icon-white.svg, assets/icon-dark.svg -> single-colour versions,
+//                            kept as sources (not used by the app itself)
 // Outputs: assets/icon.png (windows), assets/tray.png + @1.5x + @2x
 // (notification area),
 // assets/icon.ico (installer/exe/shortcuts), assets/icon.icns (macOS),
@@ -116,7 +117,7 @@ function writeIcns(entries) {
 app.whenReady().then(async () => {
     try {
         const large = {};
-        for (const key of ['master', 's32', 's16', 'white']) {
+        for (const key of ['master', 's32', 's16']) {
             large[key] = await rasterizeLarge(readSvg(key));
         }
         const sized = (size) => downscale(large[sourceForSize(size)], size);
@@ -131,8 +132,8 @@ app.whenReady().then(async () => {
         fs.writeFileSync(path.join(ROOT, 'assets', 'tray@1.5x.png'), sized(24));
         fs.writeFileSync(path.join(ROOT, 'assets', 'tray@2x.png'), sized(32));
 
-        // in-app header logo (white)
-        fs.writeFileSync(path.join(ROOT, 'public', 'images', 'logo.png'), downscale(large.white, 256));
+        // in-app header logo (full colour, same artwork as the window icon)
+        fs.writeFileSync(path.join(ROOT, 'public', 'images', 'logo.png'), sized(256));
 
         // favicons
         fs.writeFileSync(path.join(ROOT, 'public', 'favicon-32.png'), sized(32));

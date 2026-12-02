@@ -75,3 +75,9 @@ test('tray uses the small-size artwork', () => {
     const tray = main.slice(main.indexOf('function createTray'), main.indexOf('function createTray') + 400);
     assert.ok(tray.includes("'tray.png'"), 'createTray must load assets/tray.png');
 });
+
+test('in-app header logo is the full-colour icon', () => {
+    const logo = fs.readFileSync(path.join(root, 'public/images/logo.png'));
+    const icon = fs.readFileSync(path.join(root, 'assets/icon.png'));
+    assert.ok(logo.equals(icon), 'public/images/logo.png must be the colour icon, not the single-colour version');
+});
