@@ -38,3 +38,34 @@ test('single-colour sources use one hue only', () => {
     assert.ok(!/#22C55E|#EF4444|#F59E0B/i.test(white + dark), 'no status colours in single-colour icons');
     assert.ok(!white.includes('<rect width="512"'), 'white icon has no tile');
 });
+function pngInfo(file) {
+    const b = fs.readFileSync(path.join(root, file));
+    assert.strictEqual(b.toString('latin1', 1, 4), 'PNG', file + ' is a PNG');
+    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20), colorType: b.readUInt8(25) };
+}
+
+test('generated PNGs have the expected sizes and an alpha channel', () => {
+    const expected = {
+        'assets/icon.png': 256, 'assets/tray.png': 32, 'public/images/logo.png': 256,
+        'public/favicon-32.png': 32, 'public/favicon-16.png': 16,
+    };
+    for (const [file, size] of Object.entries(expected)) {
+        const info = pngInfo(file);
+        assert.strictEqual(info.width, size, file + ' width');
+        assert.strictEqual(info.height, size, file + ' height');
+        assert.strictEqual(info.colorType, 6, file + ' must be RGBA');
+    }
+});
+
+test('icon.ico holds the 8 sizes in order', () => {
+    const b = fs.readFileSync(path.join(root, 'assets/icon.ico'));
+    assert.strictEqual(b.readUInt16LE(4), ICO_SIZES.length);
+    const sizes = ICO_SIZES.map((_, i) => b.readUInt8(6 + 16 * i) || 256);
+    assert.deepStrictEqual(sizes, ICO_SIZES);
+});
+
+test('icon.icns is well formed', () => {
+    const b = fs.readFileSync(path.join(root, 'assets/icon.icns'));
+    assert.strictEqual(b.toString('ascii', 0, 4), 'icns');
+    assert.strictEqual(b.readUInt32BE(4), b.length);
+});

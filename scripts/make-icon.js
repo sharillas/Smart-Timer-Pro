@@ -1,14 +1,14 @@
-// Generates the app icons from the vector sources in assets/:
-//   assets/icon.svg       -> assets/icon.png (window/tray, blue) and
-//                            assets/icon.ico (installer/exe/shortcuts, blue,
-//                            boosted stroke widths at small sizes so the
-//                            shortcuts stay sharp)
-//   assets/icon-white.svg -> public/images/logo.png (in-app header, white,
-//                            stands out on the dark app background)
-//   favicon               -> public/favicon-16.png + public/favicon-32.png
-// Rendering: the SVG is rasterized once at 1024px and every target size is
-// downscaled with the Electron high-quality resampler (Lanczos) so the small
-// sizes keep their definition.
+// Generates the app icons from the vector sources in assets/ (see
+// scripts/icon-sources.js for which artwork is used at each size):
+//   assets/icon.svg       -> full icon, 48px and up
+//   assets/icon-32.svg    -> simplified icon, 32-47px
+//   assets/icon-16.svg    -> ring only, below 32px
+//   assets/icon-white.svg -> public/images/logo.png (in-app header, white)
+// Outputs: assets/icon.png (windows), assets/tray.png (notification area),
+// assets/icon.ico (installer/exe/shortcuts), assets/icon.icns (macOS),
+// public/images/logo.png and public/favicon-16.png + public/favicon-32.png.
+// Rendering: each SVG is rasterized once at 1024px and every target size is
+// downscaled with the Electron high-quality resampler (Lanczos).
 // Run with:  npm run icon
 
 const { app, BrowserWindow, nativeImage } = require('electron');
@@ -16,33 +16,13 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const ROOT = path.join(__dirname, '..');
-const SVG_BLUE = fs.readFileSync(path.join(ROOT, 'assets', 'icon.svg'), 'utf8');
-const SVG_WHITE = fs.readFileSync(path.join(ROOT, 'assets', 'icon-white.svg'), 'utf8');
+const { ICON_SOURCES, ICO_SIZES, ICNS_SIZES, sourceForSize } = require('./icon-sources.js');
 
-// ico sizes: small sizes get thicker strokes so they stay legible in
-// Explorer / Start Menu / desktop shortcuts
-const ICO_SIZES = [
-    { size: 256, boost: 1.0 },
-    { size: 128, boost: 1.0 },
-    { size: 96, boost: 1.0 },
-    { size: 64, boost: 1.0 },
-    { size: 48, boost: 1.2 },
-    { size: 32, boost: 1.4 },
-    { size: 24, boost: 1.6 },
-    { size: 16, boost: 2.0 },
-];
+const ROOT = path.join(__dirname, '..');
+const readSvg = (key) => fs.readFileSync(path.join(ROOT, ICON_SOURCES[key]), 'utf8');
 
 const SUPERSAMPLE = 1024;
 const TMP_HTML = path.join(os.tmpdir(), 'stp-icon-render.html');
-
-function boostStrokes(svg, factor) {
-    if (factor === 1) return svg;
-    return svg.replace(/stroke-width:([0-9.]+)px/g, (m, w) => {
-        const v = parseFloat(w) * factor;
-        return 'stroke-width:' + v.toFixed(3) + 'px';
-    });
-}
 
 function wait(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
@@ -134,40 +114,44 @@ function writeIcns(entries) {
 
 app.whenReady().then(async () => {
     try {
-        const largeBlue = await rasterizeLarge(SVG_BLUE);
-        const largeWhite = await rasterizeLarge(SVG_WHITE);
+        const large = {};
+        for (const key of ['master', 's32', 's16', 'white']) {
+            large[key] = await rasterizeLarge(readSvg(key));
+        }
+        const sized = (size) => downscale(large[sourceForSize(size)], size);
 
-        // window / tray icon (blue)
-        fs.writeFileSync(path.join(ROOT, 'assets', 'icon.png'), downscale(largeBlue, 256));
+        // window icon
+        fs.writeFileSync(path.join(ROOT, 'assets', 'icon.png'), sized(256));
+
+        // notification area (tray) icon
+        fs.writeFileSync(path.join(ROOT, 'assets', 'tray.png'), sized(32));
 
         // in-app header logo (white)
-        fs.writeFileSync(path.join(ROOT, 'public', 'images', 'logo.png'), downscale(largeWhite, 256));
+        fs.writeFileSync(path.join(ROOT, 'public', 'images', 'logo.png'), downscale(large.white, 256));
 
         // favicons
-        fs.writeFileSync(path.join(ROOT, 'public', 'favicon-32.png'), downscale(largeBlue, 32));
-        fs.writeFileSync(path.join(ROOT, 'public', 'favicon-16.png'), downscale(largeBlue, 16));
+        fs.writeFileSync(path.join(ROOT, 'public', 'favicon-32.png'), sized(32));
+        fs.writeFileSync(path.join(ROOT, 'public', 'favicon-16.png'), sized(16));
 
-        // ico with boosted small sizes (installer, exe, shortcuts)
-        const icoPngs = [];
-        for (const { size, boost } of ICO_SIZES) {
-            const png = boost === 1
-                ? downscale(largeBlue, size)
-                : downscale(await rasterizeLarge(boostStrokes(SVG_BLUE, boost)), size);
-            icoPngs.push({ size, data: png });
-            console.log('ico', size + 'px', 'boost ' + boost, png.length, 'bytes');
-        }
+        // ico (installer, exe, shortcuts)
+        const icoPngs = ICO_SIZES.map((size) => {
+            const data = sized(size);
+            console.log('ico', size + 'px', sourceForSize(size), data.length, 'bytes');
+            return { size, data };
+        });
         fs.writeFileSync(path.join(ROOT, 'assets', 'icon.ico'), writeIco(icoPngs));
 
         // macOS icon (PNG-based icns)
-        const icnsPngs = [16, 32, 64, 128, 256, 512, 1024].map((s) => ({
+        const icnsPngs = ICNS_SIZES.map((s) => ({
             size: s,
-            data: s === 1024 ? largeBlue : downscale(largeBlue, s)
+            data: s === SUPERSAMPLE ? large.master : sized(s)
         }));
         fs.writeFileSync(path.join(ROOT, 'assets', 'icon.icns'), writeIcns(icnsPngs));
 
-        console.log('OK: assets/icon.png, assets/icon.ico, assets/icon.icns, public/images/logo.png, public/favicon-16/32.png');
+        console.log('OK: assets/icon.png, assets/tray.png, assets/icon.ico, assets/icon.icns, public/images/logo.png, public/favicon-16/32.png');
     } catch (e) {
         console.error('make-icon failed:', (e && e.stack) || e);
+        process.exitCode = 1;
     }
-    app.exit(0);
+    app.exit(process.exitCode || 0);
 });
