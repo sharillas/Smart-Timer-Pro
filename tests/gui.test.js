@@ -78,3 +78,38 @@ test('inline handlers call functions that exist', () => {
     const missing = [...called].filter((name) => !NOT_PAGE_FUNCTIONS.includes(name) && !declared.has(name));
     assert.deepStrictEqual(missing.sort(), [], 'inline handlers call functions the script does not define');
 });
+
+function rootBlock() {
+    const m = html.match(/:root\s*\{([^}]*)\}/);
+    assert.ok(m, 'expected a :root { ... } block in the CSS');
+    return m[1];
+}
+
+test('design tokens are defined', () => {
+    const root = rootBlock();
+    const expected = {
+        '--bg': '#2B2A29',
+        '--card': '#383735',
+        '--accent': '#5E9BEF',
+        '--go': '#4CC38A',
+        '--warn': '#F2B94E',
+    };
+    for (const name of Object.keys(expected)) {
+        const m = root.match(new RegExp('(^|[\\s;])' + name + ':\\s*([^;]+);'));
+        assert.ok(m, name + ' must be defined in :root');
+        assert.strictEqual(m[2].trim().toUpperCase(), expected[name].toUpperCase(), name);
+    }
+    assert.match(root, /(^|[\s;])--font-mono:\s*[^;]+;/, '--font-mono must be defined in :root');
+});
+
+test('fonts are bundled', () => {
+    const fontsDir = path.join(__dirname, '..', 'public', 'fonts');
+    for (const file of ['inter.woff2', 'jetbrains-mono.woff2']) {
+        const full = path.join(fontsDir, file);
+        assert.ok(fs.existsSync(full), file + ' must exist in public/fonts');
+        assert.ok(fs.statSync(full).size > 20000, file + ' must be larger than 20 kB');
+        assert.ok(html.includes("url('/fonts/" + file + "')"), file + ' must be loaded by an @font-face rule');
+    }
+    assert.ok(!html.includes('fonts.googleapis.com'), 'no request to fonts.googleapis.com');
+    assert.ok(!html.includes('fonts.gstatic.com'), 'no request to fonts.gstatic.com');
+});
