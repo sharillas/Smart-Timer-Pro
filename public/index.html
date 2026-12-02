@@ -77,13 +77,9 @@
         }
         .settings-col {
             flex: 1 0 var(--settings-w, 360px); max-width: 100%; min-width: 0;
-            position: relative;
+            position: relative; display: flex; flex-direction: column;
             background: var(--card); border: 1px solid var(--border); border-radius: var(--radius-card);
-            padding: 16px 18px;
-        }
-        .settings-col .modal-content {
-            width: 100%; max-height: none; border: none; border-radius: 0;
-            padding: 0; transform: none; overflow: visible;
+            padding: 16px 18px 0;
         }
         /* drag handle in the gap between the main area and the settings column */
         .col-divider { cursor: col-resize; z-index: 6; }
@@ -191,11 +187,6 @@
         .strip-row .btn-set { height: 36px; padding: 0 14px; }
         .strip-row .header-btn { height: 32px; padding: 0 12px; white-space: nowrap; }
         .strip-row .header-menu { left: 0; right: auto; }
-        .strip-config {
-            flex: 1 1 100%; min-width: 0;
-            padding-top: 14px; border-top: 1px solid var(--border);
-        }
-        .strip-config > * { max-width: 560px; }
 
         /* --- LOWER PANELS --- */
         .panels {
@@ -380,29 +371,79 @@
             cursor: pointer; padding: 0; line-height: 1;
         }
         .modal-close:hover { color: var(--red); }
-        .setting-group {
-            background: var(--panel-bg); padding: 16px; border-radius: var(--radius-card);
-            border: 1px solid var(--border); margin-bottom: 14px;
+        /* --- SETTINGS COLUMN: four sections, one open at a time; inside it, one group open at a time.
+           The open/closed state lives in aria-expanded (section head button, group title h3). --- */
+        .set-title {
+            margin: 0 0 12px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+            text-transform: uppercase; color: var(--text-dim);
         }
-        .setting-group h3 {
-            font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px;
-            color: var(--text); margin: 0 0 12px 0; font-weight: 700;
-            cursor: pointer; user-select: none;
-            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        .set-section { border-top: 1px solid var(--border); }
+        .set-section-head {
+            width: 100%; height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 4px;
+            border: 0; background: transparent; color: var(--text-dim);
+            font: 700 12px var(--font-ui); letter-spacing: 0.08em; text-transform: uppercase;
+            text-align: left; cursor: pointer;
         }
-        .setting-group h3::after {
-            content: '\25BE';
-            color: var(--text-dim); font-size: 13px;
-            transition: transform 0.2s;
+        .set-section-head:hover, .set-section-head[aria-expanded="true"] { color: var(--text); }
+        .set-section-head::before { content: '\25B8'; width: 10px; color: var(--text-dim); font-size: 11px; }
+        .set-section-head[aria-expanded="true"]::before { content: '\25BE'; }
+        .set-section-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .set-section-count {
+            font: 500 11px var(--font-ui); letter-spacing: 0; text-transform: none;
+            color: var(--text-dim); white-space: nowrap;
         }
-        .setting-group.collapsed h3 { margin-bottom: 0; }
-        .setting-group.collapsed h3::after { content: '\25B8'; }
-        .setting-group.collapsed > :not(h3) { display: none; }
+        .set-section-body { display: flex; flex-direction: column; gap: 2px; padding-bottom: 10px; }
+        .set-section-head[aria-expanded="false"] + .set-section-body { display: none; }
+        .set-label {
+            margin: 8px 4px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+            text-transform: uppercase; color: var(--text-dim);
+        }
+        .setting-group { min-width: 0; }
+        .setting-group > h3 {
+            height: 36px; margin: 0; padding: 0 10px; display: flex; align-items: center; gap: 8px;
+            border-radius: var(--radius-ctl); background: transparent; color: var(--text);
+            font: 500 13px var(--font-ui); cursor: pointer; user-select: none;
+        }
+        .setting-group > h3:hover { background: var(--chip-bg); }
+        .setting-group > h3[aria-expanded="true"] { background: var(--raised); margin-bottom: 10px; }
+        .setting-group > h3::after { content: '\25B8'; color: var(--text-dim); font-size: 11px; }
+        .setting-group > h3[aria-expanded="true"]::after { content: '\25BE'; }
+        .setting-group > h3:focus-visible, .set-section-head:focus-visible {
+            outline: 2px solid var(--accent); outline-offset: -2px;
+        }
+        .set-group-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .setting-group > h3[aria-expanded="false"] ~ * { display: none; }
+        .setting-group > :not(h3) { margin: 0 10px 10px; }
+        .setting-group > :last-child { margin-bottom: 12px; }
+        /* the sync source in use: its group shows the "active" tag */
+        .set-tag {
+            display: none; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px;
+            border: 1px solid var(--green); background: rgba(108,196,155,0.16); color: #A8F0CC;
+            font: 600 10px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase;
+        }
+        .setting-group.is-active .set-tag { display: inline-flex; }
+        .setting-sub {
+            font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
+            text-transform: uppercase; color: var(--text-dim);
+        }
+        .setting-sub:not(:nth-child(2)) { padding-top: 4px; }
+        .setting-group .custom-row { flex-wrap: wrap; }
+        .setting-group .custom-input { height: 34px; padding: 0 10px; font-size: 13px; font-weight: 400; }
+        .setting-group .sync-test-row .btn-set { flex: 1 1 100%; height: 36px; padding: 0 14px; }
+        #sync-test-result { flex: 1 1 100%; font-size: 11px; color: var(--text-dim); line-height: 1.4; }
+        /* APPLY stays in view at the bottom of the column */
+        .apply-bar {
+            position: sticky; bottom: 0; z-index: 2; margin-top: auto;
+            display: flex; align-items: center; gap: 12px;
+            padding: 14px 0 16px; border-top: 1px solid var(--border); background: var(--card);
+            border-radius: 0 0 var(--radius-card) var(--radius-card);
+        }
+        #apply-status { flex: 1; min-width: 0; font-size: 12px; color: var(--text-dim); }
+        .apply-bar .btn-primary { height: 44px; min-width: 110px; }
         .setting-row {
             display: flex; align-items: center; justify-content: space-between;
-            gap: 10px; margin-bottom: 8px; flex-wrap: wrap;
+            gap: 10px; flex-wrap: wrap;
         }
-        .setting-row:last-child { margin-bottom: 0; }
         .setting-label { font-size: 13px; color: var(--text-dim); white-space: nowrap; }
         .setting-input {
             background: var(--input-bg); border: 1px solid var(--border);
@@ -711,66 +752,6 @@
                             <button id="btn-sync-presenter" onclick="toggleSyncPresenterWindow()" class="header-btn" data-i18n="sync_open_display">OPEN DISPLAY</button>
                         </div>
                     </div>
-                    <!-- connection fields: here for now, they move to Settings -->
-                    <div id="sync-config" class="strip-config">
-                        <div class="custom-row" style="margin-bottom:10px">
-                            <select id="sync-provider" class="custom-input" style="flex:1" onchange="onSyncProviderChange()">
-                                <option value="none" data-i18n="sync_none">None</option>
-                                <option value="resolume">Resolume</option>
-                                <option value="pixera">Pixera (TCP API)</option>
-                                <option value="http">Pixera / Watchout (HTTP)</option>
-                                <option value="osc">OSC</option>
-                            </select>
-                        </div>
-                        <div id="sync-resolume-fields" class="hidden">
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" style="max-width:90px" onchange="saveSyncSettings()">
-                            </div>
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-target" class="custom-input" style="flex:1" onchange="saveSyncSettings()"></select>
-                            </div>
-                        </div>
-                        <div id="sync-pixera-fields" class="hidden">
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" style="max-width:90px" onchange="saveSyncSettings()">
-                            </div>
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" onchange="saveSyncSettings()">
-                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" onchange="saveSyncSettings()">
-                                    <option value="delimiter">JSON/TCP(dl) 0xPX</option>
-                                    <option value="header">JSON/TCP pxr1</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div id="sync-http-fields" class="hidden">
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." onchange="saveSyncSettings()">
-                            </div>
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" onchange="saveSyncSettings()">
-                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
-                            </div>
-                        </div>
-                        <div id="sync-osc-fields" class="hidden">
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" style="max-width:90px" onchange="saveSyncSettings()">
-                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" onchange="saveSyncSettings()">
-                            </div>
-                            <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-osc-mode" class="custom-input" style="flex:1" onchange="saveSyncSettings()">
-                                    <option value="position" data-i18n="sync_mode_position">Position (0-1) + duration</option>
-                                    <option value="seconds" data-i18n="sync_mode_seconds">Remaining seconds</option>
-                                </select>
-                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
-                            </div>
-                        </div>
-                        <div class="custom-row" style="margin-bottom:10px">
-                            <button onclick="syncTest()" class="btn-set" style="flex:1;padding:8px" data-i18n="sync_test">TEST CONNECTION</button>
-                            <span id="sync-test-result" style="flex:2;font-size:11px;color:var(--text-dim);line-height:1.4"></span>
-                        </div>
-                    </div>
                 </section>
             </div>
 
@@ -868,440 +849,533 @@
         <!-- SETTINGS (always-open right column) -->
         <aside class="settings-col" id="settings-modal">
             <div class="col-divider" id="divider-main" title="Drag to resize"></div>
-            <div class="modal-content">
-                <div class="modal-title">
-                    SETTINGS
-                </div>
+            <h2 class="set-title" data-i18n="settings_title">SETTINGS</h2>
 
-                <div class="setting-group">
-                    <h3 data-i18n="font_time">Font & Time Format</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Font Family</span>
-                        <select id="set-font" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="onFontChange()">
-                            <option value="'Courier New', monospace">Courier New (mono)</option>
-                            <option value="Arial, sans-serif">Arial</option>
-                            <option value="Helvetica, sans-serif">Helvetica</option>
-                            <option value="'Segoe UI', sans-serif">Segoe UI</option>
-                            <option value="Roboto, sans-serif">Roboto</option>
-                            <option value="Verdana, sans-serif">Verdana</option>
-                            <option value="Tahoma, sans-serif">Tahoma</option>
-                            <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
-                            <option value="Consolas, monospace">Consolas (mono)</option>
-                            <option value="Georgia, serif">Georgia</option>
-                            <option value="'Times New Roman', serif">Times New Roman</option>
-                            <option value="Impact, sans-serif">Impact</option>
-                            <option value="Orbitron, sans-serif">Orbitron (digital)</option>
-                            <option value="'Anton', sans-serif">Anton (moderno)</option>
-                            <option value="'Bebas Neue', sans-serif">Bebas Neue (moderno)</option>
-                            <option value="Montserrat, sans-serif">Montserrat (moderno)</option>
-                            <option value="custom">Custom...</option>
-                        </select>
+            <section class="set-section" data-sec="main">
+                <button type="button" class="set-section-head" aria-expanded="true">
+                    <span class="set-section-name" data-i18n="strip_main">Main Timer</span>
+                    <span class="set-section-count"><span class="set-section-num"></span> <span data-i18n="set_groups">groups</span></span>
+                </button>
+                <div class="set-section-body">
+                    <div class="set-label" data-i18n="set_label_timer">Timer</div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="true"><span class="set-group-title" data-i18n="grp_font_format">Font &amp; Format</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Font Family</span>
+                            <select id="set-font" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="onFontChange()">
+                                <option value="'Courier New', monospace">Courier New (mono)</option>
+                                <option value="Arial, sans-serif">Arial</option>
+                                <option value="Helvetica, sans-serif">Helvetica</option>
+                                <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                                <option value="Roboto, sans-serif">Roboto</option>
+                                <option value="Verdana, sans-serif">Verdana</option>
+                                <option value="Tahoma, sans-serif">Tahoma</option>
+                                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                                <option value="Consolas, monospace">Consolas (mono)</option>
+                                <option value="Georgia, serif">Georgia</option>
+                                <option value="'Times New Roman', serif">Times New Roman</option>
+                                <option value="Impact, sans-serif">Impact</option>
+                                <option value="Orbitron, sans-serif">Orbitron (digital)</option>
+                                <option value="'Anton', sans-serif">Anton (moderno)</option>
+                                <option value="'Bebas Neue', sans-serif">Bebas Neue (moderno)</option>
+                                <option value="Montserrat, sans-serif">Montserrat (moderno)</option>
+                                <option value="custom">Custom...</option>
+                            </select>
+                        </div>
+                        <div class="setting-row hidden" id="custom-font-row">
+                            <span class="setting-label">Custom Font</span>
+                            <input type="text" id="set-font-custom" class="setting-input wide" placeholder="'My Font', monospace" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Show Seconds</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-seconds" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Show Hours</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-hours" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
                     </div>
-                    <div class="setting-row hidden" id="custom-font-row">
-                        <span class="setting-label">Custom Font</span>
-                        <input type="text" id="set-font-custom" class="setting-input wide" placeholder="'My Font', monospace" onchange="markSettingsDirty()">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_position_size">Position &amp; Size</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-timer-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-timer-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Size (vw)</span>
+                            <input type="number" id="set-timer-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
+                        </div>
                     </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Caption / Message Font</span>
-                        <select id="set-caption-font" class="setting-input" style="width:200px" onchange="markSettingsDirty()">
-                            <option value="'Anton', sans-serif">Anton (default)</option>
-                            <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
-                            <option value="Montserrat, sans-serif">Montserrat</option>
-                            <option value="Orbitron, sans-serif">Orbitron</option>
-                            <option value="same">Same as Timer</option>
-                        </select>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_colors">Colors</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Normal</span>
+                            <input type="color" id="set-color-normal" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Warning</span>
+                            <input type="color" id="set-color-warning" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Danger</span>
+                            <input type="color" id="set-color-danger" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Expired</span>
+                            <input type="color" id="set-color-expired" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
                     </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Show Seconds</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-seconds" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_thresholds_flash">Thresholds &amp; Flash</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Warning at</span>
+                            <input type="number" id="set-warning-thr" class="setting-input num" min="5" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Danger at</span>
+                            <input type="number" id="set-danger-thr" class="setting-input num" min="1" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Stop at Zero (countdown)</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-start-zero" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="flash_times_label">Flash when expired</span>
+                            <select id="set-flash-times" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty()">
+                                <option value="3">3x then solid red</option>
+                                <option value="6">6x then solid red</option>
+                                <option value="8">8x then solid red</option>
+                                <option value="infinite">Infinite</option>
+                            </select>
+                        </div>
+                        <p class="setting-hint" data-i18n="thresholds_note">These also apply to the Second Timer.</p>
                     </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Show Hours</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-hours" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_sounds">Sounds</span></h3>
+                        <div class="setting-sub" data-i18n="audio_end">Audio - End Sound</div>
+                        <div class="setting-row">
+                            <span class="setting-label">Enabled</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-audio-end" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="audio-upload-row" style="margin-top:8px">
+                            <input type="file" id="audio-end-input" accept="audio/*" class="hidden" onchange="uploadAudio('end', this)">
+                            <button class="btn-small" onclick="document.getElementById('audio-end-input').click()">UPLOAD</button>
+                            <span class="audio-file-name" id="audio-end-name"></span>
+                            <span class="audio-status none" id="audio-end-status">None</span>
+                            <button class="btn-small danger" onclick="clearAudio('end')">CLEAR</button>
+                        </div>
+                        <div class="setting-sub" data-i18n="audio_warning">Audio - Warning Sound</div>
+                        <div class="setting-row">
+                            <span class="setting-label">Enabled</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-audio-warning" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="audio-upload-row" style="margin-top:8px">
+                            <input type="file" id="audio-warning-input" accept="audio/*" class="hidden" onchange="uploadAudio('warning', this)">
+                            <button class="btn-small" onclick="document.getElementById('audio-warning-input').click()">UPLOAD</button>
+                            <span class="audio-file-name" id="audio-warning-name"></span>
+                            <span class="audio-status none" id="audio-warning-status">None</span>
+                            <button class="btn-small danger" onclick="clearAudio('warning')">CLEAR</button>
+                        </div>
+                        <div class="setting-sub" data-i18n="audio_danger">Audio - Danger Sound</div>
+                        <div class="setting-row">
+                            <span class="setting-label">Enabled</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-audio-danger" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="audio-upload-row" style="margin-top:8px">
+                            <input type="file" id="audio-danger-input" accept="audio/*" class="hidden" onchange="uploadAudio('danger', this)">
+                            <button class="btn-small" onclick="document.getElementById('audio-danger-input').click()">UPLOAD</button>
+                            <span class="audio-file-name" id="audio-danger-name"></span>
+                            <span class="audio-status none" id="audio-danger-status">None</span>
+                            <button class="btn-small danger" onclick="clearAudio('danger')">CLEAR</button>
+                        </div>
+                        <p class="setting-hint">Played when the timer enters the danger zone. Falls back to the warning sound if not set.</p>
+                    </div>
+                    <div class="set-label" data-i18n="set_label_screen">Screen elements</div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="background">Background</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Mode</span>
+                            <select id="set-bg-mode" class="setting-input" style="width:160px" onchange="onBgModeChange()">
+                                <option value="color">Color</option>
+                                <option value="transparent">Transparent (no bg)</option>
+                            </select>
+                        </div>
+                        <div class="setting-row" id="bg-color-row">
+                            <span class="setting-label">Background Color</span>
+                            <input type="color" id="set-bg-color" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_logo">Logo</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Fit Mode</span>
+                            <select id="set-logo-fit" class="setting-input" style="width:140px" onchange="markSettingsDirty()">
+                                <option value="contain">Fit (contain)</option>
+                                <option value="cover">Fill (cover)</option>
+                                <option value="fill">Stretch (fill)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_messages">Messages</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Caption / Message Font</span>
+                            <select id="set-caption-font" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty()">
+                                <option value="'Anton', sans-serif">Anton (default)</option>
+                                <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+                                <option value="Montserrat, sans-serif">Montserrat</option>
+                                <option value="Orbitron, sans-serif">Orbitron</option>
+                                <option value="same">Same as Timer</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_loading_bar">Loading Bar</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-bar-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-bar-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Width (%)</span>
+                            <input type="number" id="set-bar-width" class="setting-input num" min="5" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Height (px)</span>
+                            <input type="number" id="set-bar-height" class="setting-input num" min="4" max="60" onchange="markSettingsDirty()">
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_traffic_light">Traffic Light</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-semaforo-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-semaforo-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Size (px)</span>
+                            <input type="number" id="set-semaforo-size" class="setting-input num" min="20" max="120" onchange="markSettingsDirty()">
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_clock">Clock</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-clock-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-clock-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
                     </div>
                 </div>
+            </section>
 
-                <div class="setting-group">
-                    <h3>Logo Display</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Fit Mode</span>
-                        <select id="set-logo-fit" class="setting-input" style="width:140px" onchange="markSettingsDirty()">
-                            <option value="contain">Fit (contain)</option>
-                            <option value="cover">Fill (cover)</option>
-                            <option value="fill">Stretch (fill)</option>
-                        </select>
+            <section class="set-section" data-sec="second">
+                <button type="button" class="set-section-head" aria-expanded="false">
+                    <span class="set-section-name" data-i18n="second_timer">Second Timer</span>
+                    <span class="set-section-count"><span class="set-section-num"></span> <span data-i18n="set_groups">groups</span></span>
+                </button>
+                <div class="set-section-body">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_format">Format</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Show Seconds</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-timer2-seconds" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Show Hours</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-timer2-hours" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_position_size">Position &amp; Size</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-timer2-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-timer2-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Size (vw)</span>
+                            <input type="number" id="set-timer2-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_colors">Colors</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Background</span>
+                            <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Normal</span>
+                            <input type="color" id="set-timer2-color-normal" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Warning</span>
+                            <input type="color" id="set-timer2-color-warning" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Danger</span>
+                            <input type="color" id="set-timer2-color-danger" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Expired</span>
+                            <input type="color" id="set-timer2-color-expired" class="setting-input" onchange="markSettingsDirty()">
+                        </div>
                     </div>
                 </div>
+            </section>
 
-                <div class="setting-group">
-                    <h3 data-i18n="background">Background</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Mode</span>
-                        <select id="set-bg-mode" class="setting-input" style="width:160px" onchange="onBgModeChange()">
-                            <option value="color">Color</option>
-                            <option value="transparent">Transparent (no bg)</option>
-                        </select>
+            <section class="set-section" data-sec="sync">
+                <button type="button" class="set-section-head" aria-expanded="false">
+                    <span class="set-section-name" data-i18n="strip_sync">External Sync</span>
+                    <span class="set-section-count"><span class="set-section-num"></span> <span data-i18n="set_groups">groups</span></span>
+                </button>
+                <div class="set-section-body">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_sync_source">Active Source</span></h3>
+                        <div class="custom-row" style="margin-bottom:10px">
+                            <select id="sync-provider" class="custom-input" style="flex:1" onchange="onSyncProviderChange()">
+                                <option value="none" data-i18n="sync_none">None</option>
+                                <option value="resolume">Resolume</option>
+                                <option value="pixera">Pixera (TCP API)</option>
+                                <option value="http">Pixera / Watchout (HTTP)</option>
+                                <option value="osc">OSC</option>
+                            </select>
+                        </div>
+                        <div class="custom-row sync-test-row">
+                            <button onclick="syncTest()" class="btn-set" data-i18n="sync_test">TEST CONNECTION</button>
+                            <span id="sync-test-result"></span>
+                        </div>
                     </div>
-                    <div class="setting-row" id="bg-color-row">
-                        <span class="setting-label">Background Color</span>
-                        <input type="color" id="set-bg-color" class="setting-input" onchange="markSettingsDirty()">
+                    <div class="setting-group" data-sync-provider="resolume">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Resolume</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <div id="sync-resolume-fields">
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
+                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" style="max-width:90px" onchange="saveSyncSettings()">
+                            </div>
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <select id="sync-target" class="custom-input" style="flex:1" onchange="saveSyncSettings()"></select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="setting-group" data-sync-provider="pixera">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera (TCP API)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <div id="sync-pixera-fields">
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()">
+                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" style="max-width:90px" onchange="saveSyncSettings()">
+                            </div>
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" onchange="saveSyncSettings()">
+                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" onchange="saveSyncSettings()">
+                                    <option value="delimiter">JSON/TCP(dl) 0xPX</option>
+                                    <option value="header">JSON/TCP pxr1</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="setting-group" data-sync-provider="http">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera / Watchout (HTTP)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <div id="sync-http-fields">
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." onchange="saveSyncSettings()">
+                            </div>
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" onchange="saveSyncSettings()">
+                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="setting-group" data-sync-provider="osc">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">OSC</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
+                        <div id="sync-osc-fields">
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" style="max-width:90px" onchange="saveSyncSettings()">
+                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" onchange="saveSyncSettings()">
+                            </div>
+                            <div class="custom-row" style="margin-bottom:8px">
+                                <select id="sync-osc-mode" class="custom-input" style="flex:1" onchange="saveSyncSettings()">
+                                    <option value="position" data-i18n="sync_mode_position">Position (0-1) + duration</option>
+                                    <option value="seconds" data-i18n="sync_mode_seconds">Remaining seconds</option>
+                                </select>
+                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()">
+                            </div>
+                        </div>
                     </div>
                 </div>
+            </section>
 
-                <div class="setting-group">
-                    <h3>Timer Position & Size</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">X (%)</span>
-                        <input type="number" id="set-timer-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+            <section class="set-section" data-sec="system">
+                <button type="button" class="set-section-head" aria-expanded="false">
+                    <span class="set-section-name" data-i18n="set_sec_system">System</span>
+                    <span class="set-section-count"><span class="set-section-num"></span> <span data-i18n="set_groups">groups</span></span>
+                </button>
+                <div class="set-section-body">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="language_label">Language</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">EN / PT</span>
+                            <select id="set-language" class="setting-input" style="width:200px" onchange="onLanguageChange()">
+                                <option value="en">English</option>
+                                <option value="pt">Português</option>
+                            </select>
+                        </div>
                     </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Y (%)</span>
-                        <input type="number" id="set-timer-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_external_display">External Display</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="presenter_display_label">External display</span>
+                            <select id="set-presenter-display" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="markSettingsDirty()"></select>
+                        </div>
+                        <p class="setting-hint" id="display-hint" style="display:none" data-i18n="display_hint">No external display detected — the timer opens in a small window.</p>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="auto_presenter_label">Open external display on app start</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-auto-presenter" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
                     </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Size (vw)</span>
-                        <input type="number" id="set-timer-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="keyboard_shortcuts">Keyboard Shortcuts</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">GO / Pause</span>
+                            <input type="text" id="hotkey-toggle" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Reset</span>
+                            <input type="text" id="hotkey-reset" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Message Toggle</span>
+                            <input type="text" id="hotkey-message" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
+                        </div>
+                        <p class="setting-hint">Click a field and press the key you want. Press Esc to clear.</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_access_pin">Access PIN</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">PIN (optional)</span>
+                            <input type="password" id="set-pin" class="setting-input" style="width:200px" placeholder="No PIN set">
+                        </div>
+                        <p class="setting-hint">When set, control commands require this PIN. Read-only displays keep working. The Companion module has a matching PIN field. Clear the box and save to remove the PIN.</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="event_profiles">Event Profiles</span></h3>
+                        <div class="setting-row">
+                            <button class="btn-set" style="flex:1" onclick="exportProfile()" data-i18n="export_profile">EXPORT PROFILE</button>
+                            <button class="btn-set" style="flex:1" onclick="document.getElementById('profile-input').click()" data-i18n="import_profile">IMPORT PROFILE</button>
+                            <input type="file" id="profile-input" accept="application/json,.json" class="hidden" onchange="importProfile(this)">
+                        </div>
+                        <p class="setting-hint">Export saves settings, messages, presets, agenda and logo to a JSON file. Import restores them.</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="session_log">Session Log</span></h3>
+                        <div class="setting-row">
+                            <button class="btn-set" style="flex:1" onclick="window.location.href='/api/log/export'" data-i18n="export_csv">EXPORT CSV</button>
+                            <button class="btn-set" style="flex:1" onclick="if(confirm('Clear the session log?')) api('log/clear')" data-i18n="clear_log">CLEAR LOG</button>
+                        </div>
+                        <p class="setting-hint">Records start/pause/reset, mode changes, agenda sessions and messages. Export downloads a CSV file.</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_webhook_osc">Webhook &amp; OSC (output)</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="webhook_label">Webhook URL (POST on events)</span>
+                            <input type="text" id="set-webhook" class="setting-input" style="width:100%" placeholder="http://..." onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="osc_label">OSC output</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-osc-enabled" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="osc_host">OSC host</span>
+                            <input type="text" id="set-osc-host" class="setting-input" style="width:200px" placeholder="192.168.1.10" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="osc_port">OSC port</span>
+                            <input type="number" id="set-osc-port" class="setting-input" style="width:200px" onchange="markSettingsDirty()">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="osc_path">OSC path prefix</span>
+                            <input type="text" id="set-osc-path" class="setting-input" style="width:200px" placeholder="/stp" onchange="markSettingsDirty()">
+                        </div>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">HTTPS</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="https_label">HTTPS (requires app restart)</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-https" onchange="markSettingsDirty()">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <p class="setting-hint">Serves the app over HTTPS with a self-signed certificate (generated automatically). Browsers will show a certificate warning — accept it once.</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_updates">Updates</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Version</span>
+                            <span id="app-version" style="font-weight:700">—</span>
+                        </div>
+                        <div class="setting-row">
+                            <button class="btn-set" style="flex:1" onclick="checkForUpdates()">CHECK FOR UPDATES</button>
+                        </div>
+                        <p class="setting-hint" id="update-status">—</p>
+                    </div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="tutorial">Tutorial</span></h3>
+                        <div class="setting-row">
+                            <button class="btn-set" style="flex:1" onclick="openTutorial()" data-i18n="tutorial_btn">TUTORIAL</button>
+                        </div>
                     </div>
                 </div>
+            </section>
 
-                <div class="setting-group">
-                    <h3>Show Clock Position</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">X (%)</span>
-                        <input type="number" id="set-clock-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Y (%)</span>
-                        <input type="number" id="set-clock-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="timer2_settings">Second Timer Display</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Show Seconds</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-timer2-seconds" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Show Hours</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-timer2-hours" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Background</span>
-                        <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Normal</span>
-                        <input type="color" id="set-timer2-color-normal" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Warning</span>
-                        <input type="color" id="set-timer2-color-warning" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Danger</span>
-                        <input type="color" id="set-timer2-color-danger" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Expired</span>
-                        <input type="color" id="set-timer2-color-expired" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">X (%)</span>
-                        <input type="number" id="set-timer2-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Y (%)</span>
-                        <input type="number" id="set-timer2-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Size (vw)</span>
-                        <input type="number" id="set-timer2-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Loading Bar</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">X (%)</span>
-                        <input type="number" id="set-bar-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Y (%)</span>
-                        <input type="number" id="set-bar-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Width (%)</span>
-                        <input type="number" id="set-bar-width" class="setting-input num" min="5" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Height (px)</span>
-                        <input type="number" id="set-bar-height" class="setting-input num" min="4" max="60" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Semáforo</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">X (%)</span>
-                        <input type="number" id="set-semaforo-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Y (%)</span>
-                        <input type="number" id="set-semaforo-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Size (px)</span>
-                        <input type="number" id="set-semaforo-size" class="setting-input num" min="20" max="120" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Timer Colors</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Normal</span>
-                        <input type="color" id="set-color-normal" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Warning</span>
-                        <input type="color" id="set-color-warning" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Danger</span>
-                        <input type="color" id="set-color-danger" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Expired</span>
-                        <input type="color" id="set-color-expired" class="setting-input" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Thresholds (seconds)</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Warning at</span>
-                        <input type="number" id="set-warning-thr" class="setting-input num" min="5" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Danger at</span>
-                        <input type="number" id="set-danger-thr" class="setting-input num" min="1" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Stop at Zero (countdown)</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-start-zero" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="flash_times_label">Flash when expired</span>
-                        <select id="set-flash-times" class="setting-input" style="width:200px" onchange="markSettingsDirty()">
-                            <option value="3">3x then solid red</option>
-                            <option value="6">6x then solid red</option>
-                            <option value="8">8x then solid red</option>
-                            <option value="infinite">Infinite</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="audio_end">Audio - End Sound</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Enabled</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-audio-end" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="audio-upload-row" style="margin-top:8px">
-                        <input type="file" id="audio-end-input" accept="audio/*" class="hidden" onchange="uploadAudio('end', this)">
-                        <button class="btn-small" onclick="document.getElementById('audio-end-input').click()">UPLOAD</button>
-                        <span class="audio-file-name" id="audio-end-name"></span>
-                        <span class="audio-status none" id="audio-end-status">None</span>
-                        <button class="btn-small danger" onclick="clearAudio('end')">CLEAR</button>
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="audio_warning">Audio - Warning Sound</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Enabled</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-audio-warning" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="audio-upload-row" style="margin-top:8px">
-                        <input type="file" id="audio-warning-input" accept="audio/*" class="hidden" onchange="uploadAudio('warning', this)">
-                        <button class="btn-small" onclick="document.getElementById('audio-warning-input').click()">UPLOAD</button>
-                        <span class="audio-file-name" id="audio-warning-name"></span>
-                        <span class="audio-status none" id="audio-warning-status">None</span>
-                        <button class="btn-small danger" onclick="clearAudio('warning')">CLEAR</button>
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="audio_danger">Audio - Danger Sound</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Enabled</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-audio-danger" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="audio-upload-row" style="margin-top:8px">
-                        <input type="file" id="audio-danger-input" accept="audio/*" class="hidden" onchange="uploadAudio('danger', this)">
-                        <button class="btn-small" onclick="document.getElementById('audio-danger-input').click()">UPLOAD</button>
-                        <span class="audio-file-name" id="audio-danger-name"></span>
-                        <span class="audio-status none" id="audio-danger-status">None</span>
-                        <button class="btn-small danger" onclick="clearAudio('danger')">CLEAR</button>
-                    </div>
-                    <p class="setting-hint">Played when the timer enters the danger zone. Falls back to the warning sound if not set.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="security">Security - Access PIN</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">PIN (optional)</span>
-                        <input type="password" id="set-pin" class="setting-input" style="width:200px" placeholder="No PIN set">
-                    </div>
-                    <p class="setting-hint">When set, control commands require this PIN. Read-only displays keep working. The Companion module has a matching PIN field. Clear the box and save to remove the PIN.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="keyboard_shortcuts">Keyboard Shortcuts</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">GO / Pause</span>
-                        <input type="text" id="hotkey-toggle" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Reset</span>
-                        <input type="text" id="hotkey-reset" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label">Message Toggle</span>
-                        <input type="text" id="hotkey-message" class="setting-input hotkey-input" readonly placeholder="Click and press a key">
-                    </div>
-                    <p class="setting-hint">Click a field and press the key you want. Press Esc to clear.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="event_profiles">Event Profiles</h3>
-                    <div class="setting-row">
-                        <button class="btn-set" style="flex:1" onclick="exportProfile()" data-i18n="export_profile">EXPORT PROFILE</button>
-                        <button class="btn-set" style="flex:1" onclick="document.getElementById('profile-input').click()" data-i18n="import_profile">IMPORT PROFILE</button>
-                        <input type="file" id="profile-input" accept="application/json,.json" class="hidden" onchange="importProfile(this)">
-                    </div>
-                    <p class="setting-hint">Export saves settings, messages, presets, agenda and logo to a JSON file. Import restores them.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="session_log">Session Log</h3>
-                    <div class="setting-row">
-                        <button class="btn-set" style="flex:1" onclick="window.location.href='/api/log/export'" data-i18n="export_csv">EXPORT CSV</button>
-                        <button class="btn-set" style="flex:1" onclick="if(confirm('Clear the session log?')) api('log/clear')" data-i18n="clear_log">CLEAR LOG</button>
-                    </div>
-                    <p class="setting-hint">Records start/pause/reset, mode changes, agenda sessions and messages. Export downloads a CSV file.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="language_label">Language</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">EN / PT</span>
-                        <select id="set-language" class="setting-input" style="width:200px" onchange="onLanguageChange()">
-                            <option value="en">English</option>
-                            <option value="pt">Português</option>
-                        </select>
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Display</h3>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="presenter_display_label">External display</span>
-                        <select id="set-presenter-display" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="markSettingsDirty()"></select>
-                    </div>
-                    <p class="setting-hint" id="display-hint" style="display:none" data-i18n="display_hint">No external display detected — the timer opens in a small window.</p>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="auto_presenter_label">Open external display on app start</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-auto-presenter" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3 data-i18n="tutorial">Tutorial</h3>
-                    <div class="setting-row">
-                        <button class="btn-set" style="flex:1" onclick="openTutorial()" data-i18n="tutorial_btn">TUTORIAL</button>
-                    </div>
-                </div>
-                <div class="setting-group">
-                    <h3>Webhook & OSC</h3>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="webhook_label">Webhook URL (POST on events)</span>
-                        <input type="text" id="set-webhook" class="setting-input" style="width:100%" placeholder="http://..." onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="osc_label">OSC output</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-osc-enabled" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="osc_host">OSC host</span>
-                        <input type="text" id="set-osc-host" class="setting-input" style="width:200px" placeholder="192.168.1.10" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="osc_port">OSC port</span>
-                        <input type="number" id="set-osc-port" class="setting-input" style="width:200px" onchange="markSettingsDirty()">
-                    </div>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="osc_path">OSC path prefix</span>
-                        <input type="text" id="set-osc-path" class="setting-input" style="width:200px" placeholder="/stp" onchange="markSettingsDirty()">
-                    </div>
-                </div>
-
-                <div class="setting-group">
-                    <h3>HTTPS</h3>
-                    <div class="setting-row">
-                        <span class="setting-label" data-i18n="https_label">HTTPS (requires app restart)</span>
-                        <label class="toggle-switch">
-                            <input type="checkbox" id="set-https" onchange="markSettingsDirty()">
-                            <span class="toggle-slider"></span>
-                        </label>
-                    </div>
-                    <p class="setting-hint">Serves the app over HTTPS with a self-signed certificate (generated automatically). Browsers will show a certificate warning — accept it once.</p>
-                </div>
-
-                <div class="setting-group">
-                    <h3>Updates</h3>
-                    <div class="setting-row">
-                        <span class="setting-label">Version</span>
-                        <span id="app-version" style="font-weight:700">—</span>
-                    </div>
-                    <div class="setting-row">
-                        <button class="btn-set" style="flex:1" onclick="checkForUpdates()">CHECK FOR UPDATES</button>
-                    </div>
-                    <p class="setting-hint" id="update-status">—</p>
-                </div>
-
-                <button id="btn-apply-settings" class="btn-set" style="width:100%;padding:14px;margin-top:8px" onclick="applySettings()" data-i18n="apply">APPLY</button>
-                <div id="apply-status" style="text-align:center;font-size:11px;color:var(--text-dim);margin-top:8px;min-height:14px"></div>
+            <div class="apply-bar">
+                <div id="apply-status"></div>
+                <button id="btn-apply-settings" class="btn-primary" onclick="applySettings()" data-i18n="apply">APPLY</button>
             </div>
         </aside>
     </div>
@@ -1410,28 +1484,75 @@
                     markStacked();
                 });
         })();
+        // --- SETTINGS ACCORDION: one section open at a time; inside it, one group open at a time ---
         (function() {
-            var groups = document.querySelectorAll('.setting-group');
-            for (var i = 0; i < groups.length; i++) {
-                if (i > 0) groups[i].classList.add('collapsed');
-            }
+            var SECTION_KEY = 'stp_settings_section';
             var panel = document.getElementById('settings-modal');
+            var sections = panel.querySelectorAll('.set-section');
+
+            function isOpen(el) { return el.getAttribute('aria-expanded') === 'true'; }
+            function setOpen(el, open) { el.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+            function closestIn(el, selector) {
+                var found = el && el.closest ? el.closest(selector) : null;
+                return found && panel.contains(found) ? found : null;
+            }
+
+            // opens the named section and closes the others; '' closes all of them
+            function openSection(name) {
+                for (var i = 0; i < sections.length; i++) {
+                    var open = sections[i].getAttribute('data-sec') === name;
+                    setOpen(sections[i].querySelector('.set-section-head'), open);
+                    if (!open) continue;
+                    // a section never opens with every group closed: open its first group
+                    var titles = sections[i].querySelectorAll('.setting-group > h3');
+                    var anyOpen = false;
+                    for (var j = 0; j < titles.length; j++) if (isOpen(titles[j])) anyOpen = true;
+                    if (!anyOpen && titles.length) setOpen(titles[0], true);
+                }
+                try {
+                    if (name) localStorage.setItem(SECTION_KEY, name);
+                    else localStorage.removeItem(SECTION_KEY);
+                } catch (e) { /* storage not available: the section is just not remembered */ }
+            }
+
+            function toggleGroup(h3) {
+                var wasOpen = isOpen(h3);
+                var titles = h3.closest('.set-section').querySelectorAll('.setting-group > h3');
+                for (var i = 0; i < titles.length; i++) setOpen(titles[i], false);
+                if (!wasOpen) setOpen(h3, true);
+            }
+
             panel.addEventListener('click', function(e) {
-                var h3 = null;
-                if (e.target && e.target.closest) h3 = e.target.closest('.setting-group > h3');
-                if (!h3) return;
-                e.preventDefault();
-                e.stopPropagation();
-                var g = h3.parentElement;
-                var wasCollapsed = g.classList.contains('collapsed');
-                for (var i = 0; i < groups.length; i++) groups[i].classList.add('collapsed');
-                if (wasCollapsed) g.classList.remove('collapsed');
+                var head = closestIn(e.target, '.set-section-head');
+                if (head) {
+                    openSection(isOpen(head) ? '' : head.parentElement.getAttribute('data-sec'));
+                    return;
+                }
+                var h3 = closestIn(e.target, '.setting-group > h3');
+                if (h3) toggleGroup(h3);
             });
+            // the section heads are buttons (Enter and Space click them); the group titles need the keys
+            panel.addEventListener('keydown', function(e) {
+                if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') return;
+                if (!e.target.matches || !e.target.matches('.setting-group > h3')) return;
+                e.preventDefault();
+                toggleGroup(e.target);
+            });
+            // a mouse click does not move the focus to a title, so the keyboard shortcuts (Space = GO/PAUSE) keep working
             panel.addEventListener('mousedown', function(e) {
-                if (e.target && e.target.closest && e.target.closest('.setting-group > h3')) {
+                if (closestIn(e.target, '.setting-group > h3') || closestIn(e.target, '.set-section-head')) {
                     e.preventDefault();
                 }
             });
+
+            for (var i = 0; i < sections.length; i++) {
+                sections[i].querySelector('.set-section-num').textContent =
+                    String(sections[i].querySelectorAll('.setting-group').length);
+            }
+
+            var saved = null;
+            try { saved = localStorage.getItem(SECTION_KEY); } catch (e) { saved = null; }
+            openSection(saved && panel.querySelector('.set-section[data-sec="' + saved + '"]') ? saved : 'main');
         })();
 
         // --- API HELPERS (with PIN support) ---
@@ -1563,7 +1684,29 @@
                 state_running: 'RUNNING',
                 state_paused: 'PAUSED',
                 state_stopped: 'STOPPED',
-                state_expired: 'EXPIRED'
+                state_expired: 'EXPIRED',
+                set_sec_system: 'System',
+                set_groups: 'groups',
+                set_label_timer: 'Timer',
+                set_label_screen: 'Screen elements',
+                grp_font_format: 'Font & Format',
+                grp_position_size: 'Position & Size',
+                grp_colors: 'Colors',
+                grp_thresholds_flash: 'Thresholds & Flash',
+                grp_sounds: 'Sounds',
+                grp_logo: 'Logo',
+                grp_messages: 'Messages',
+                grp_loading_bar: 'Loading Bar',
+                grp_traffic_light: 'Traffic Light',
+                grp_clock: 'Clock',
+                grp_format: 'Format',
+                grp_sync_source: 'Active Source',
+                grp_external_display: 'External Display',
+                grp_access_pin: 'Access PIN',
+                grp_webhook_osc: 'Webhook & OSC (output)',
+                grp_updates: 'Updates',
+                thresholds_note: 'These also apply to the Second Timer.',
+                sync_active: 'active'
             },
             pt: {
                 external_display: 'ECRÃ EXTERNO',
@@ -1673,7 +1816,29 @@
                 state_running: 'A CORRER',
                 state_paused: 'EM PAUSA',
                 state_stopped: 'PARADO',
-                state_expired: 'TERMINADO'
+                state_expired: 'TERMINADO',
+                set_sec_system: 'Sistema',
+                set_groups: 'grupos',
+                set_label_timer: 'Timer',
+                set_label_screen: 'Elementos do ecrã',
+                grp_font_format: 'Fonte e formato',
+                grp_position_size: 'Posição e tamanho',
+                grp_colors: 'Cores',
+                grp_thresholds_flash: 'Limites e flash',
+                grp_sounds: 'Sons',
+                grp_logo: 'Logo',
+                grp_messages: 'Mensagens',
+                grp_loading_bar: 'Loading Bar',
+                grp_traffic_light: 'Semáforo',
+                grp_clock: 'Relógio',
+                grp_format: 'Formato',
+                grp_sync_source: 'Fonte ativa',
+                grp_external_display: 'Ecrã externo',
+                grp_access_pin: 'PIN de acesso',
+                grp_webhook_osc: 'Webhook e OSC (saída)',
+                grp_updates: 'Atualizações',
+                thresholds_note: 'Também valem para o Segundo Timer.',
+                sync_active: 'ativa'
             }
         };
 
@@ -2158,12 +2323,16 @@
             });
         }
 
+        // the group of the source in use shows the "active" tag; the other groups stay reachable
+        function markSyncActiveGroup(p) {
+            var groups = document.querySelectorAll('.setting-group[data-sync-provider]');
+            for (var i = 0; i < groups.length; i++) {
+                groups[i].classList.toggle('is-active', groups[i].getAttribute('data-sync-provider') === p);
+            }
+        }
+
         function onSyncProviderChange() {
-            var p = document.getElementById('sync-provider').value;
-            document.getElementById('sync-resolume-fields').classList.toggle('hidden', p !== 'resolume');
-            document.getElementById('sync-pixera-fields').classList.toggle('hidden', p !== 'pixera');
-            document.getElementById('sync-http-fields').classList.toggle('hidden', p !== 'http');
-            document.getElementById('sync-osc-fields').classList.toggle('hidden', p !== 'osc');
+            markSyncActiveGroup(document.getElementById('sync-provider').value);
             saveSyncSettings();
         }
 
@@ -2218,10 +2387,7 @@
             document.getElementById('sync-osc-address').value = s.syncOscAddress || '/sync/position';
             document.getElementById('sync-osc-mode').value = s.syncOscMode || 'position';
             document.getElementById('sync-duration').value = s.syncDuration !== undefined ? s.syncDuration : 60;
-            document.getElementById('sync-resolume-fields').classList.toggle('hidden', p !== 'resolume');
-            document.getElementById('sync-pixera-fields').classList.toggle('hidden', p !== 'pixera');
-            document.getElementById('sync-http-fields').classList.toggle('hidden', p !== 'http');
-            document.getElementById('sync-osc-fields').classList.toggle('hidden', p !== 'osc');
+            markSyncActiveGroup(p);
             populateSyncTargets();
             populateSyncDisplays();
             populateTimer2Displays();

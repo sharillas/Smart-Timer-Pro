@@ -149,10 +149,9 @@ const STRIP_CONTENT = {
         ids: [
             'sync-time', 'sync-status', 'strip-sync-progress',
             'btn-sync-follow', 'sync-display', 'btn-sync-presenter',
-            'sync-config', 'sync-provider', 'sync-resolume-fields', 'sync-pixera-fields',
-            'sync-http-fields', 'sync-osc-fields', 'sync-test-result',
         ],
-        calls: ["syncCmd('now')", 'syncTest()'],
+        // the connection fields and TEST CONNECTION moved to the sync section of the settings column
+        calls: ["syncCmd('now')", 'openSyncGuide()'],
     },
 };
 
@@ -253,4 +252,132 @@ test('updateStrips is defined and called from stateUpdate', () => {
         }
     }
     assert.deepStrictEqual(missing, [], 'state badge texts missing from I18N');
+});
+
+// --- settings column: four sections, two-level accordion ---
+
+const SETTINGS_SECTIONS = ['main', 'second', 'sync', 'system'];
+
+// where each settings field lives: ids, and for the controls that never had an id, the call of their inline handler
+const SECTION_CONTENT = {
+    main: {
+        ids: [
+            'set-font', 'custom-font-row', 'set-font-custom', 'set-seconds', 'set-hours',
+            'set-timer-x', 'set-timer-y', 'set-timer-size',
+            'set-color-normal', 'set-color-warning', 'set-color-danger', 'set-color-expired',
+            'set-warning-thr', 'set-danger-thr', 'set-start-zero', 'set-flash-times',
+            'set-audio-end', 'audio-end-input', 'audio-end-name', 'audio-end-status',
+            'set-audio-warning', 'audio-warning-input', 'audio-warning-name', 'audio-warning-status',
+            'set-audio-danger', 'audio-danger-input', 'audio-danger-name', 'audio-danger-status',
+            'set-bg-mode', 'bg-color-row', 'set-bg-color',
+            'set-logo-fit',
+            'set-caption-font',
+            'set-bar-x', 'set-bar-y', 'set-bar-width', 'set-bar-height',
+            'set-semaforo-x', 'set-semaforo-y', 'set-semaforo-size',
+            'set-clock-x', 'set-clock-y',
+        ],
+        calls: ["clearAudio('end')", "clearAudio('warning')", "clearAudio('danger')"],
+    },
+    second: {
+        ids: [
+            'set-timer2-seconds', 'set-timer2-hours',
+            'set-timer2-x', 'set-timer2-y', 'set-timer2-size',
+            'set-timer2-bg', 'set-timer2-color-normal', 'set-timer2-color-warning',
+            'set-timer2-color-danger', 'set-timer2-color-expired',
+        ],
+        calls: [],
+    },
+    sync: {
+        ids: [
+            'sync-provider', 'sync-test-result',
+            'sync-resolume-fields', 'sync-host', 'sync-port', 'sync-target',
+            'sync-pixera-fields', 'sync-pixera-host', 'sync-pixera-port', 'sync-pixera-timeline', 'sync-pixera-framing',
+            'sync-http-fields', 'sync-http-url', 'sync-http-path', 'sync-http-duration',
+            'sync-osc-fields', 'sync-osc-port', 'sync-osc-address', 'sync-osc-mode', 'sync-duration',
+        ],
+        calls: ['syncTest()'],
+    },
+    system: {
+        ids: [
+            'set-language',
+            'set-presenter-display', 'display-hint', 'set-auto-presenter',
+            'hotkey-toggle', 'hotkey-reset', 'hotkey-message',
+            'set-pin',
+            'profile-input',
+            'set-webhook', 'set-osc-enabled', 'set-osc-host', 'set-osc-port', 'set-osc-path',
+            'set-https',
+            'app-version', 'update-status',
+        ],
+        calls: [
+            'exportProfile()', "api('log/clear')", 'checkForUpdates()', 'openTutorial()',
+        ],
+    },
+};
+
+// the markup of one settings section: from its data-sec to the next section (or to the apply bar after the last one)
+function sectionMarkup(sec) {
+    const next = SETTINGS_SECTIONS[SETTINGS_SECTIONS.indexOf(sec) + 1];
+    const start = positionOf('data-sec="' + sec + '"');
+    const end = positionOf(next ? 'data-sec="' + next + '"' : '<div class="apply-bar">');
+    assert.ok(start < end, 'section ' + sec + ' must come before ' + (next || 'the apply bar'));
+    return html.slice(start, end);
+}
+
+test('four settings sections in order', () => {
+    const found = [];
+    const re = /<section class="set-section" data-sec="([^"]+)"/g;
+    let m;
+    while ((m = re.exec(html))) found.push(m[1]);
+    assert.deepStrictEqual(found, SETTINGS_SECTIONS, 'section.set-section data-sec values, in order');
+
+    const aside = positionOf('<aside class="settings-col" id="settings-modal">');
+    assert.ok(aside < positionOf('data-sec="main"'), 'the sections sit inside the settings column');
+    assert.ok(positionOf('data-sec="system"') < positionOf('</aside>'), 'the sections sit inside the settings column');
+
+    for (const sec of SETTINGS_SECTIONS) {
+        const markup = sectionMarkup(sec);
+        assert.match(markup, /<button type="button" class="set-section-head" aria-expanded="(true|false)"/,
+            'section ' + sec + ' has a button.set-section-head with aria-expanded');
+        assert.ok(markup.includes('<div class="set-section-body">'), 'section ' + sec + ' has a .set-section-body');
+        // every group title is reachable with the keyboard
+        const groups = (markup.match(/<div class="setting-group"/g) || []).length;
+        const titles = (markup.match(/<h3 tabindex="0" role="button" aria-expanded="(true|false)"/g) || []).length;
+        assert.ok(groups > 0, 'section ' + sec + ' has setting groups');
+        assert.strictEqual(titles, groups, 'every group of section ' + sec + ' has a focusable h3 title');
+    }
+    assert.ok(inlineScript().includes("'stp_settings_section'"), 'the open section is remembered in localStorage');
+});
+
+test('each settings field sits in its section', () => {
+    for (const sec of SETTINGS_SECTIONS) {
+        const markup = sectionMarkup(sec);
+        const missingIds = SECTION_CONTENT[sec].ids.filter((x) => !markup.includes(' id="' + x + '"'));
+        assert.deepStrictEqual(missingIds, [], 'ids that must sit inside the ' + sec + ' section');
+        const missingCalls = SECTION_CONTENT[sec].calls.filter((x) => !markup.includes(x));
+        assert.deepStrictEqual(missingCalls, [], 'controls (by inline handler) that must sit inside the ' + sec + ' section');
+    }
+    // the main section is split by two plain labels: Timer, then Screen elements
+    const main = sectionMarkup('main');
+    const timerLabel = main.indexOf('data-i18n="set_label_timer"');
+    const screenLabel = main.indexOf('data-i18n="set_label_screen"');
+    assert.ok(timerLabel >= 0 && screenLabel > timerLabel, 'the two labels of the main section, in order');
+    assert.ok(timerLabel < main.indexOf(' id="set-font"'), 'the Timer label heads the timer groups');
+    assert.ok(main.indexOf(' id="set-audio-danger"') < screenLabel && screenLabel < main.indexOf(' id="set-bg-mode"'),
+        'the Screen elements label sits between Sounds and Background');
+});
+
+test('apply bar is last in the settings column', () => {
+    const bar = positionOf('<div class="apply-bar">');
+    const asideEnd = positionOf('</aside>');
+    assert.ok(positionOf('data-sec="system"') < bar && bar < asideEnd, 'the apply bar comes after the last section');
+    const tail = html.slice(bar, asideEnd);
+    assert.ok(tail.includes(' id="btn-apply-settings"'), 'btn-apply-settings sits in the apply bar');
+    assert.ok(tail.includes(' id="apply-status"'), 'apply-status sits in the apply bar');
+    assert.ok(tail.includes('onclick="applySettings()"'), 'APPLY still calls applySettings()');
+    // nothing but the status and the button: the bar closes right before </aside>
+    const rest = tail
+        .replace(/<div id="apply-status"[^>]*><\/div>/, '')
+        .replace(/<button id="btn-apply-settings"[^>]*>[^<]*<\/button>/, '');
+    assert.match(rest, /^<div class="apply-bar">\s*<\/div>\s*$/, 'the apply bar holds only the status and the button and is the last child');
+    assert.match(html, /\.apply-bar\s*\{[^}]*position:\s*sticky;\s*bottom:\s*0;/, '.apply-bar is sticky at the bottom');
 });
