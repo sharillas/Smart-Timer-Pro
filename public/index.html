@@ -2164,7 +2164,6 @@
                 grp_loading_bar: 'Loading Bar',
                 grp_traffic_light: 'Traffic Light',
                 grp_clock: 'Clock',
-                grp_format: 'Format',
                 grp_sync_source: 'Active Source',
                 grp_external_display: 'External Display',
                 grp_access_pin: 'Access PIN',
@@ -2358,7 +2357,6 @@
                 grp_loading_bar: 'Loading Bar',
                 grp_traffic_light: 'Semáforo',
                 grp_clock: 'Relógio',
-                grp_format: 'Formato',
                 grp_sync_source: 'Fonte ativa',
                 grp_external_display: 'Ecrã externo',
                 grp_access_pin: 'PIN de acesso',
@@ -2731,6 +2729,7 @@
             api.onOutputStatus(function(status) {
                 outputStatus = normalizeOutputStatus(status);
                 renderOutputs();
+                renderTimerVisibility(currentSettings);
                 refreshOutputDisplays();
             });
             // a monitor plugged in or unplugged while the app is open
@@ -3256,7 +3255,12 @@
             Object.keys(TIMER_FALLBACK_KEYS).forEach(function(which) {
                 var strip = document.getElementById('strip-' + which);
                 if (!strip) return;
-                strip.classList.toggle('hidden', !TimerView.timerEnabled(settings, which));
+                // a timer that runs or has a Display/Window open keeps its strip even when its switch is off
+                // (another client can have posted the switch, and this page may not see the Electron outputs)
+                var changes = {};
+                changes[which] = false;
+                var busy = busyTimers(changes, lastState, outputStatus).length > 0;
+                strip.classList.toggle('hidden', !TimerView.timerEnabled(settings, which) && !busy);
                 var el = strip.querySelector('.strip-name');
                 if (!el) return;
                 var name = TimerView.timerDisplayName(settings, which, '');
@@ -3280,6 +3284,7 @@
             });
             var both = document.getElementById('msg-target-both');
             if (both) both.textContent = t('msg_target_both');
+            renderMessageTargets(settings);
         }
 
         // the change count and the two buttons; they are disabled while there is nothing to apply
@@ -3693,7 +3698,7 @@
         function api(cmd, param) {
             // the query may be in the command ('timer2/add?sec=60') or in the parameter
             var sep = ((cmd || '') + (param || '')).indexOf('?') >= 0 ? '&' : '?';
-            fetchApi('/api/' + cmd + (param || '') + (apiPin ? sep + 'pin=' + encodeURIComponent(apiPin) : ''));
+            return fetchApi('/api/' + cmd + (param || '') + (apiPin ? sep + 'pin=' + encodeURIComponent(apiPin) : ''));
         }
         function setMode(mode) { api('mode', '?set=' + mode); }
         function resetTime(sec) { api('reset', '?sec=' + sec); }
@@ -3724,19 +3729,59 @@
             if (target === 'timer2' || target === 'both') list.push(s.timer2 || {});
             return list;
         }
+        // The destinations that make sense: a switched-off timer is not offered, and A + B needs both.
+        // With both off nothing is taken away (there is nothing better to offer).
+        function messageTargetsOffered(settings) {
+            var mainOn = TimerView.timerEnabled(settings, 'main');
+            var timer2On = TimerView.timerEnabled(settings, 'timer2');
+            if (mainOn && !timer2On) return ['main'];
+            if (timer2On && !mainOn) return ['timer2'];
+            return ['main', 'timer2', 'both'];
+        }
+        // the selection stays unless it names a switched-off timer; then it is the one that is left
+        function messageTargetFor(settings, current) {
+            var offered = messageTargetsOffered(settings);
+            return offered.indexOf(current) >= 0 ? current : offered[0];
+        }
+        // the pressed destination, and the buttons of the destinations that are offered
+        function renderMessageTargets(settings) {
+            var before = selectedMessageTarget;
+            selectedMessageTarget = messageTargetFor(settings, selectedMessageTarget);
+            var offered = messageTargetsOffered(settings);
+            ['main', 'timer2', 'both'].forEach(function(x) {
+                var btn = document.getElementById('msg-target-' + x);
+                if (!btn) return;
+                btn.classList.toggle('hidden', offered.indexOf(x) < 0);
+                btn.setAttribute('aria-pressed', x === selectedMessageTarget ? 'true' : 'false');
+            });
+            if (before !== selectedMessageTarget && lastState) renderMessageBadges(lastState);
+        }
         function updateMessage() {
             var val = document.getElementById('msg-input').value;
-            api('message/set', '?text=' + encodeURIComponent(val) + '&target=' + selectedMessageTarget);
+            return api('message/set', '?text=' + encodeURIComponent(val) + '&target=' + selectedMessageTarget);
         }
-        function toggleMessage() { api('message/toggle', '?target=' + selectedMessageTarget); }
+        // SHOW puts the text the operator sees in the field on every timer that is about to go on air:
+        // the text is sent first and the toggle waits for the answer. Hiding (the destination is fully on
+        // air) only toggles, so it never rewrites what is on the screens.
+        function toggleMessage() {
+            var input = document.getElementById('msg-input');
+            var text = input ? input.value : '';
+            var target = selectedMessageTarget;
+            var toggle = function() { return api('message/toggle', '?target=' + target); };
+            var onAir = lastState ? messageStatesOf(lastState, target).every(function(m) { return !!m.showMessage; }) : false;
+            if (!text || onAir) return toggle();
+            return api('message/set', '?text=' + encodeURIComponent(text) + '&target=' + target).then(function(r) {
+                // a refused text must not be followed by a message that shows the old one
+                if (r && r.ok === false) return undefined;
+                return toggle();
+            });
+        }
         // A text that was typed for another timer follows the destination, unless that timer is on air
         // (looking at it must not replace what it shows)
         function setMessageTarget(target) {
             selectedMessageTarget = target;
-            ['main', 'timer2', 'both'].forEach(function(x) {
-                var btn = document.getElementById('msg-target-' + x);
-                if (btn) btn.setAttribute('aria-pressed', x === target ? 'true' : 'false');
-            });
+            renderMessageTargets(currentSettings);
+            target = selectedMessageTarget;
             var input = document.getElementById('msg-input');
             var live = lastState ? messageStatesOf(lastState, target).some(function(m) { return !!m.showMessage; }) : false;
             if (input && input.value && !live) updateMessage();
@@ -4727,6 +4772,8 @@
             // Live Monitor: the selected timer (Main or Secondary), drawn from its normalized view
             monitorWhich = monitorWhichFor(cfg, monitorWhich);
             renderMonitor(TimerView.timerView(s, monitorWhich));
+            // a timer that started (or stopped) after its switch went off brings its strip back (or hides it)
+            renderTimerVisibility(cfg);
             // the Messaging card: one badge per timer and the button of the selected destination
             renderMessageBadges(s);
 
@@ -5044,13 +5091,13 @@
         var TUTORIAL_TEXT = {
             en: [
                 '<h4>1. Prepare the room</h4>',
-                'Open <b>EXTERNAL DISPLAY</b> for the projector/monitor. Configure fonts, colors and thresholds in <b>SETTINGS</b>.',
+                'Use the <b>Output</b> row of each timer: <b>OPEN DISPLAY</b> fills the projector/monitor, <b>OPEN WINDOW</b> opens a window you can move, and <b>WEB TIMER</b> opens the timer page in the browser (its menu copies the link for another device). Configure fonts, colors and thresholds in <b>SETTINGS</b>.',
                 '<h4>2. Set the times</h4>',
                 'Click a preset badge (10 MIN, 5 MIN...) or add your own with HH:MM:SS. Fine-tune with <b>+1 MIN / -1 MIN</b>.',
                 '<h4>3. Agenda (optional)</h4>',
                 'Add sessions in <b>AGENDA / RUNDOWN</b> and press <b>START</b> — the display shows the session name and time. <b>NEXT</b> skips, <b>STOP</b> ends.',
                 '<h4>5. During the event</h4>',
-                '<b>Space</b> = GO/PAUSE · <b>R</b> = RESET · <b>M</b> = message · <b>Ctrl+Z</b> = undo. The <b>REMOTE</b> button opens the mobile control page.',
+                '<b>Space</b> = GO/PAUSE · <b>R</b> = RESET · <b>M</b> = message · <b>Ctrl+Z</b> = undo. The mobile control page is <b>/remote.html</b> on this computer\'s address.',
                 '<h4>6. Close</h4>',
                 'Closing the window (X) also closes the external display — the app stays in the system tray.',
                 '<h4>7. Updates</h4>',
@@ -5058,13 +5105,13 @@
             ],
             pt: [
                 '<h4>1. Preparar a sala</h4>',
-                'Abre <b>ECRÃ EXTERNO</b> para o projetor/monitor. Configura fontes, cores e limiares em <b>DEFINIÇÕES</b>.',
+                'Usa a linha <b>Saída</b> de cada timer: <b>ABRIR ECRÃ</b> ocupa o projetor/monitor, <b>ABRIR JANELA</b> abre uma janela que podes mover e <b>WEB TIMER</b> abre a página do timer no browser (o menu copia a ligação para outro dispositivo). Configura fontes, cores e limiares em <b>DEFINIÇÕES</b>.',
                 '<h4>2. Definir os tempos</h4>',
                 'Clica num preset (10 MIN, 5 MIN...) ou adiciona os teus em HH:MM:SS. Ajusta com <b>+1 MIN / -1 MIN</b>.',
                 '<h4>3. Agenda (opcional)</h4>',
                 'Adiciona sessões em <b>AGENDA / ALINHAMENTO</b> e prime <b>INICIAR</b> — o ecrã mostra o nome da sessão e o tempo. <b>SEGUINTE</b> salta, <b>PARAR</b> termina.',
                 '<h4>4. Durante o evento</h4>',
-                '<b>Espaço</b> = GO/PAUSA · <b>R</b> = RESET · <b>M</b> = mensagem · <b>Ctrl+Z</b> = anular. O botão <b>REMOTO</b> abre a página de controlo mobile.',
+                '<b>Espaço</b> = GO/PAUSA · <b>R</b> = RESET · <b>M</b> = mensagem · <b>Ctrl+Z</b> = anular. A página de controlo mobile é <b>/remote.html</b> no endereço deste computador.',
                 '<h4>6. Fechar</h4>',
                 'Fechar a janela (X) fecha também o ecrã externo — a app fica no system tray.',
                 '<h4>7. Atualizações</h4>',

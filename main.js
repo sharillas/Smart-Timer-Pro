@@ -198,12 +198,14 @@ function forgetOutput(timerKey, kind, entry) {
 }
 
 function openOutput(timerKey, kind) {
+    // a switched-off timer opens nothing: this covers the IPC call, the tray and autoOpenPresenter
+    const settings = outputSettings();
+    if (!outputLib.isTimerEnabled(timerKey, settings)) return { ok: false, reason: 'disabled' };
     const timer = outputLib.TIMERS[timerKey];
     const displays = screen.getAllDisplays();
     const check = outputLib.canOpen(getOutputStatus(), timerKey, kind, displays);
     if (!check.ok) return check;
 
-    const settings = outputSettings();
     const opts = outputLib.windowOutputOptions(timerKey, kind, {
         displays: displays,
         settings: settings,

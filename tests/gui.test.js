@@ -1684,6 +1684,7 @@ function outputHarness(opts) {
         'var outputDisplays = [];',
         pageVarLine('OUTPUT_TIMERS'), pageVarLine('OUTPUT_DISPLAY_KEYS'), pageVarLine('OUTPUT_VIEWS'),
         'var outputStatus = normalizeOutputStatus(null);',
+        'function renderTimerVisibility() {}',
         OUTPUT_FUNCTIONS.map(pageFunctionSource).join('\n'),
         'return { outputRowView: outputRowView, toggleOutput: toggleOutput, openWebTimerOutput: openWebTimerOutput, copyWebLink: copyWebLink,',
         'selectOutputDisplay: selectOutputDisplay, refreshOutputs: refreshOutputs, renderOutputs: renderOutputs, buildOutputMenu: buildOutputMenu,',
@@ -2192,6 +2193,7 @@ function visibilityHarness(settings, lang) {
         names[which] = name;
     }
     els['preset-target'] = fakeElement('preset-target');
+    for (const x of ['main', 'timer2', 'both']) els['msg-target-' + x] = fakeElement('msg-target-' + x);
     const all = () => Object.keys(names).map((k) => names[k]).filter((el) => el.attrs['data-i18n'] !== undefined);
     for (const name of Object.keys(names)) {
         names[name].removeAttribute = (a) => { delete names[name].attrs[a]; };
@@ -2204,10 +2206,14 @@ function visibilityHarness(settings, lang) {
     const stubs = ['updatePinControls', 'renderApplyBar', 'renderAudioRows', 'updateIndicatorButtons', 'renderOutputs', 'updateStrips', 'renderMonitorSelector'];
     const code = [
         'var I18N = I18NRef; var currentSettings = settingsRef; currentSettings.language = lang; var lastState = null;',
-        pageVarLine('TIMER_FALLBACK_KEYS'),
+        'var outputStatus = { main: {}, timer2: {}, sync: {} }; var selectedMessageTarget = "main";',
+        pageVarLine('TIMER_FALLBACK_KEYS'), pageVarLine('ENABLED_KEYS'),
         stubs.map((n) => 'function ' + n + '() {}').join('\n'),
-        ['t', 'renderTimerVisibility', 'applyLanguage'].map(pageFunctionSource).join('\n'),
-        'return { renderTimerVisibility: renderTimerVisibility, applyLanguage: applyLanguage, settings: currentSettings };',
+        ['t', 'busyTimers', 'messageTargetsOffered', 'messageTargetFor', 'messageStatesOf', 'setMessageBadge', 'renderMessageBadges', 'renderMessageTargets',
+            'renderTimerVisibility', 'applyLanguage'].map(pageFunctionSource).join('\n'),
+        'return { renderTimerVisibility: renderTimerVisibility, applyLanguage: applyLanguage, settings: currentSettings,',
+        '  setState: function(s) { lastState = s; }, setOut: function(o) { outputStatus = o; }, target: function() { return selectedMessageTarget; },',
+        '  setTarget: function(x) { selectedMessageTarget = x; } };',
     ].join('\n');
     const page = new Function('document', 'TimerView', 'I18NRef', 'settingsRef', 'lang', code)(doc, TimerView, I18N, settings, lang || 'en');
     return { page, els, names };
@@ -2309,9 +2315,13 @@ function opsHarness(o) {
         createElement: (tag) => make('<' + tag + '>'),
     };
     const fetched = [];
+    const pending = [];
     const fetchApi = (url, init) => {
         fetched.push({ url, init });
-        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+        const response = { ok: !(o.failUrl && o.failUrl.test(url)), status: 200, json: () => Promise.resolve({}) };
+        // deferFetch: the answer comes only when the test lets it
+        if (o.deferFetch) return new Promise((resolve) => pending.push(() => resolve(response)));
+        return Promise.resolve(response);
     };
     class FakeReader {
         readAsDataURL(file) { this.onload({ target: { result: 'data:image/png;base64,' + file.name } }); }
@@ -2319,7 +2329,7 @@ function opsHarness(o) {
     const names = [
         't', 'timerLabel', 'api', 'postSettingsNow', 'toggleIndicator2', 'toggleClock2', 'timer2Mode', 'updateTimer2Chips', 'updateTimer2Card',
         'nextMessageTarget', 'messageTargetTag', 'messageTargetNames', 'messageStatesOf', 'setMessageBadge', 'updateMessage', 'toggleMessage', 'saveQuickMessage', 'setMessageTarget',
-        'renderMessageBadges', 'renderMessageCount', 'renderQuickMessages', 'uploadLogo', 'clearLogo', 'renderLogoPreviews',
+        'messageTargetsOffered', 'messageTargetFor', 'renderMessageTargets', 'renderMessageBadges', 'renderMessageCount', 'renderQuickMessages', 'uploadLogo', 'clearLogo', 'renderLogoPreviews',
     ];
     const code = [
         'var I18N = I18NRef; var currentSettings = settingsRef; var apiPin = "1234"; var lastState = null; var lastMessages = [];',
@@ -2332,7 +2342,7 @@ function opsHarness(o) {
     ].join('\n');
     const fn = new Function('document', 'fetchApi', 'confirm', 'FileReader', 'TimerView', 'I18NRef', 'settingsRef', code);
     const page = fn(doc, fetchApi, () => o.confirmAnswer, FakeReader, TimerView, I18N, o.settings);
-    return { page, els, fetched, srcWrites, I18N };
+    return { page, els, fetched, srcWrites, I18N, pending };
 }
 
 test('nextMessageTarget cycles main, timer2, both', () => {
@@ -2438,17 +2448,18 @@ test('the logo previews are not reassigned when the URL did not change', () => {
     assert.ok(!inlineScript().includes('logoData'), 'no logoData in the page script');
 });
 
-test('the message controls send the selected destination', () => {
+test('the message controls send the selected destination', async () => {
     const h = opsHarness();
     h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Hello there' });
     h.page.updateMessage();
-    h.page.toggleMessage();
+    await h.page.toggleMessage();
     h.page.saveQuickMessage();
     assert.deepStrictEqual(h.fetched.map((f) => f.url), [
         '/api/message/set?text=Hello%20there&target=main&pin=1234',
+        '/api/message/set?text=Hello%20there&target=main&pin=1234',
         '/api/message/toggle?target=main&pin=1234',
         '/api/messages/add?text=Hello%20there&target=main&pin=1234',
-    ], 'main is the default destination');
+    ], 'main is the default destination; SHOW sends the text first and then toggles');
     assert.strictEqual(h.els['msg-input'].value, '', 'a saved message empties the field');
     h.fetched.length = 0;
     h.els['msg-input'].value = 'Wrap up';
@@ -2458,9 +2469,10 @@ test('the message controls send the selected destination', () => {
         h.fetched.length = 0;
         h.els['msg-input'].value = 'Wrap up';
         h.page.updateMessage();
-        h.page.toggleMessage();
+        await h.page.toggleMessage();
         h.page.saveQuickMessage();
         assert.deepStrictEqual(h.fetched.map((f) => f.url), [
+            '/api/message/set?text=Wrap%20up&target=' + target + '&pin=1234',
             '/api/message/set?text=Wrap%20up&target=' + target + '&pin=1234',
             '/api/message/toggle?target=' + target + '&pin=1234',
             '/api/messages/add?text=Wrap%20up&target=' + target + '&pin=1234',
@@ -2610,9 +2622,10 @@ test('renderTimerVisibility writes the timer names into the logo cards and the d
     const els = {};
     const doc = { getElementById: (id) => (els[id] = els[id] || Object.assign(fakeElement(id), { querySelector: () => null })), querySelectorAll: () => [] };
     const code = [
-        'var I18N = I18NRef; var currentSettings = settingsRef;',
-        pageVarLine('TIMER_FALLBACK_KEYS'),
-        ['t', 'renderTimerVisibility'].map(pageFunctionSource).join('\n'),
+        'var I18N = I18NRef; var currentSettings = settingsRef; var lastState = null; var outputStatus = null; var selectedMessageTarget = "main";',
+        pageVarLine('TIMER_FALLBACK_KEYS'), pageVarLine('ENABLED_KEYS'),
+        ['t', 'busyTimers', 'messageTargetsOffered', 'messageTargetFor', 'messageStatesOf', 'setMessageBadge', 'renderMessageBadges', 'renderMessageTargets',
+            'renderTimerVisibility'].map(pageFunctionSource).join('\n'),
         'return renderTimerVisibility;',
     ].join('\n');
     const settings = { mainTimerName: 'Keynote', timer2Name: '' };
@@ -2884,4 +2897,203 @@ test('the stateUpdate handler draws the monitor through renderMonitor and the ti
     clock.textContent = 'stale';
     h.page.tickMonitor();
     assert.match(clock.textContent, /^\d\d:\d\d:\d\d$/, 'the tick refreshes the clock overlay');
+});
+
+// --- fix pass after the final review of phase 6 ---
+
+const nextTick = () => new Promise((resolve) => setImmediate(resolve));
+const messageUrls = (h) => h.fetched.map((f) => f.url.replace('&pin=1234', '').replace('/api/message/', ''));
+
+test('fix I-1b: a strip whose timer runs or has an output open stays visible although its switch is off', () => {
+    const h = visibilityHarness({ mainTimerEnabled: false, timer2Enabled: false, syncEnabled: false });
+    const hidden = (which) => h.els['strip-' + which].classList.contains('hidden');
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(hidden('main') && hidden('timer2') && hidden('sync'), 'idle and switched off: hidden');
+
+    // another client posted the switch while the timer runs
+    h.page.setState({ isRunning: true, timer2: { isRunning: false }, syncTimer: { isRunning: false } });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!hidden('main'), 'Main runs: its controls stay');
+    assert.ok(hidden('timer2') && hidden('sync'));
+    h.page.setState({ isRunning: false, timer2: { isRunning: true }, syncTimer: { isRunning: true } });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(hidden('main'), 'stopped again: it goes away');
+    assert.ok(!hidden('timer2') && !hidden('sync'));
+
+    // an open Display or Window keeps it too (a Web Timer is not an Electron output)
+    h.page.setState({ isRunning: false, timer2: { isRunning: false }, syncTimer: { isRunning: false } });
+    h.page.setOut({ main: { display: false, window: false }, timer2: { display: true, window: false }, sync: { display: false, window: true } });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(hidden('main') && !hidden('timer2') && !hidden('sync'));
+    h.page.setOut({ main: {}, timer2: {}, sync: {} });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(hidden('main') && hidden('timer2') && hidden('sync'), 'closed: hidden');
+
+    // a switch that is on never hides, and a missing state or output status is no output
+    h.page.renderTimerVisibility({});
+    assert.ok(!hidden('main') && !hidden('timer2') && !hidden('sync'));
+    h.page.setState(null);
+    h.page.setOut(null);
+    assert.doesNotThrow(() => h.page.renderTimerVisibility(h.page.settings));
+    assert.ok(hidden('main'));
+});
+
+test('fix I-1b: the strips are drawn again when the state or the output status changes', () => {
+    const script = inlineScript();
+    const start = script.indexOf("socket.on('stateUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /renderTimerVisibility\(/, 'a running timer brings its strip back');
+    const init = pageFunctionSource('initOutputs');
+    const cb = init.slice(init.indexOf('api.onOutputStatus('), init.indexOf('// a monitor plugged'));
+    assert.match(cb, /renderTimerVisibility\(/, 'an output event does too');
+});
+
+test('fix I-6: messageTargetFor never returns a switched-off timer', () => {
+    const { messageTargetFor } = new Function('TimerView', ['messageTargetsOffered', 'messageTargetFor'].map(pageFunctionSource).join('\n') + '\nreturn { messageTargetFor };')(TimerView);
+    for (const cur of ['main', 'timer2', 'both']) {
+        assert.strictEqual(messageTargetFor({}, cur), cur, 'both on: unchanged');
+        assert.strictEqual(messageTargetFor(undefined, cur), cur, 'no settings yet: unchanged');
+    }
+    // Main off: Secondary is the only option
+    for (const cur of ['main', 'timer2', 'both']) assert.strictEqual(messageTargetFor({ mainTimerEnabled: false }, cur), 'timer2', 'main off, ' + cur);
+    // Secondary off: Main is the only option
+    for (const cur of ['main', 'timer2', 'both']) assert.strictEqual(messageTargetFor({ timer2Enabled: false }, cur), 'main', 'timer2 off, ' + cur);
+    // the sync timer has no messages
+    assert.strictEqual(messageTargetFor({ syncEnabled: false }, 'both'), 'both');
+    // both off: nothing moves (the same rule as the monitor)
+    for (const cur of ['main', 'timer2', 'both']) assert.strictEqual(messageTargetFor({ mainTimerEnabled: false, timer2Enabled: false }, cur), cur);
+});
+
+test('fix I-6: renderTimerVisibility moves "Send to" off a switched-off timer and hides the buttons that no longer apply', () => {
+    const h = visibilityHarness({});
+    const hidden = (x) => h.els['msg-target-' + x].classList.contains('hidden');
+    const pressed = (x) => h.els['msg-target-' + x].attrs['aria-pressed'];
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!hidden('main') && !hidden('timer2') && !hidden('both'), 'both on: all three');
+    assert.strictEqual(h.page.target(), 'main');
+
+    // the operator runs the secondary only: after a reload "Send to" must not be on Main
+    Object.assign(h.page.settings, { mainTimerEnabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.strictEqual(h.page.target(), 'timer2');
+    assert.ok(hidden('main') && !hidden('timer2') && hidden('both'), 'only the Secondary is offered');
+    assert.deepStrictEqual(['main', 'timer2', 'both'].map(pressed), ['false', 'true', 'false']);
+
+    // back on: all buttons again, the selection stays where it is
+    Object.assign(h.page.settings, { mainTimerEnabled: true });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!hidden('main') && !hidden('timer2') && !hidden('both'));
+    assert.strictEqual(h.page.target(), 'timer2');
+
+    // A + B selected and the Secondary goes off: it becomes the remaining one
+    h.page.setTarget('both');
+    Object.assign(h.page.settings, { timer2Enabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.strictEqual(h.page.target(), 'main');
+    assert.ok(!hidden('main') && hidden('timer2') && hidden('both'));
+    assert.strictEqual(pressed('main'), 'true');
+    assert.strictEqual(pressed('both'), 'false');
+
+    // the SHOW button follows the new destination
+    const btn = h.els['btn-msg-toggle'] = Object.assign(fakeElement('btn-msg-toggle'), { textContent: '' });
+    h.page.setState({ showMessage: true, timer2: { showMessage: false } });
+    h.page.setTarget('timer2');
+    Object.assign(h.page.settings, { timer2Enabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.strictEqual(h.page.target(), 'main');
+    assert.strictEqual(btn.textContent, 'HIDE MESSAGE', 'Main is on air: the button hides it');
+
+    // both off: the buttons stay as they are
+    Object.assign(h.page.settings, { mainTimerEnabled: false, timer2Enabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!hidden('main') && !hidden('timer2') && !hidden('both'));
+});
+
+test('fix I-6: renderTimerVisibility draws the destination buttons', () => {
+    // the ids the renderer relies on are in the page
+    for (const id of ['msg-target-main', 'msg-target-timer2', 'msg-target-both']) assert.ok(html.includes('id="' + id + '"'), id);
+    assert.match(pageFunctionSource('renderTimerVisibility'), /renderMessageTargets\(settings\)/);
+});
+
+test('fix I-2: SHOW sends the typed text to the destination first, and toggles only after the answer', async () => {
+    const h = opsHarness({ deferFetch: true });
+    h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Wrap up' });
+    // the case of the review: A is on air with "Wrap up", B holds an old text that nobody sees
+    h.page.setLast({ message: 'Wrap up', showMessage: true, timer2: { message: 'Old for B', showMessage: false } });
+    h.page.setMessageTarget('both');
+    assert.deepStrictEqual(h.fetched, [], 'choosing A + B while A is live sends nothing');
+    h.page.toggleMessage();
+    assert.deepStrictEqual(messageUrls(h), ['set?text=Wrap%20up&target=both'], 'the text goes first');
+    await nextTick();
+    assert.strictEqual(h.fetched.length, 1, 'the toggle waits for the answer of the set');
+    h.pending.shift()();
+    await nextTick();
+    assert.deepStrictEqual(messageUrls(h), ['set?text=Wrap%20up&target=both', 'toggle?target=both']);
+});
+
+test('fix I-2: SHOW on a single destination and on B sends the text first too', async () => {
+    for (const target of ['main', 'timer2']) {
+        const h = opsHarness();
+        h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Quick one' });
+        h.page.setLast({ message: 'An hour old', showMessage: false, timer2: { message: 'An hour old', showMessage: false } });
+        h.page.setMessageTarget(target);
+        h.fetched.length = 0;
+        await h.page.toggleMessage();
+        assert.deepStrictEqual(messageUrls(h), ['set?text=Quick%20one&target=' + target, 'toggle?target=' + target], target);
+    }
+});
+
+test('fix I-2: hiding does not overwrite the text of a timer that is on air, and an empty field sends no text', async () => {
+    const h = opsHarness();
+    h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Something else typed' });
+    h.page.setLast({ message: 'On air A', showMessage: true, timer2: { message: 'On air B', showMessage: true } });
+    h.page.setMessageTarget('both');
+    h.fetched.length = 0;
+    await h.page.toggleMessage();
+    assert.deepStrictEqual(messageUrls(h), ['toggle?target=both'], 'both on air: the button hides, nothing is rewritten');
+    h.fetched.length = 0;
+    h.page.setMessageTarget('timer2');
+    await h.page.toggleMessage();
+    assert.deepStrictEqual(messageUrls(h), ['toggle?target=timer2'], 'B on air: hide only');
+    // nothing typed: the stored text is what there is
+    h.els['msg-input'].value = '';
+    h.page.setLast({ message: '', showMessage: false, timer2: { message: 'Stored', showMessage: false } });
+    h.fetched.length = 0;
+    await h.page.toggleMessage();
+    assert.deepStrictEqual(messageUrls(h), ['toggle?target=timer2']);
+});
+
+test('fix I-2: a refused text is not followed by a toggle', async () => {
+    const h = opsHarness({ failUrl: /message\/set/ });
+    h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Wrap up' });
+    h.page.setLast({ message: '', showMessage: false, timer2: { message: '', showMessage: false } });
+    await h.page.toggleMessage();
+    assert.deepStrictEqual(messageUrls(h), ['set?text=Wrap%20up&target=main'], 'a stale text must not go on air');
+});
+
+function tutorialText() {
+    const src = inlineScript().match(/var TUTORIAL_TEXT = (\{[\s\S]*?^\s*\});/m);
+    assert.ok(src, 'expected a "var TUTORIAL_TEXT = {...};" object in the script');
+    return new Function('return ' + src[1] + ';')();
+}
+
+test('fix m1: the tutorial describes the Output row and names no removed button', () => {
+    const I18N = i18nTable();
+    const tutorial = tutorialText();
+    for (const lang of ['en', 'pt']) {
+        const text = tutorial[lang].join('');
+        for (const gone of ['EXTERNAL DISPLAY', 'ECRÃ EXTERNO', 'REMOTE', 'REMOTO']) {
+            assert.ok(!new RegExp('<b>[^<]*' + gone + '[^<]*</b>').test(text), lang + ': the button ' + gone + ' does not exist any more');
+        }
+        // the buttons it names are the ones of the Output row, with the labels of that language
+        for (const key of ['strip_output', 'out_open_display', 'out_open_window', 'out_web_timer']) {
+            assert.ok(text.includes('<b>' + I18N[lang][key] + '</b>'), lang + ': ' + key);
+        }
+    }
+});
+
+test('fix m2: the unused grp_format text is gone from EN and PT', () => {
+    const I18N = i18nTable();
+    assert.ok(!('grp_format' in I18N.en) && !('grp_format' in I18N.pt));
+    assert.ok(!inlineScript().includes('grp_format') && !html.includes('grp_format'), 'nothing refers to it');
 });

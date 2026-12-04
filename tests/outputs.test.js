@@ -288,3 +288,39 @@ test('every timer has a bgModeKey, null for sync', () => {
     assert.strictEqual(outputs.TIMERS.timer2.transparent, true);
     assert.strictEqual(outputs.TIMERS.sync.transparent, false);
 });
+
+// --- fix pass after the final review of phase 6 ---
+
+test('fix I-5: isTimerEnabled is false only for a timer whose switch is off', () => {
+    assert.strictEqual(typeof outputs.isTimerEnabled, 'function');
+    assert.strictEqual(outputs.isTimerEnabled('main', { mainTimerEnabled: false }), false);
+    assert.strictEqual(outputs.isTimerEnabled('timer2', { timer2Enabled: false }), false);
+    assert.strictEqual(outputs.isTimerEnabled('sync', { syncEnabled: false }), false);
+    // each timer reads its own key
+    assert.strictEqual(outputs.isTimerEnabled('main', { timer2Enabled: false, syncEnabled: false }), true);
+    assert.strictEqual(outputs.isTimerEnabled('timer2', { mainTimerEnabled: false }), true);
+    assert.strictEqual(outputs.isTimerEnabled('sync', { mainTimerEnabled: false, timer2Enabled: false }), true);
+    for (const key of ['main', 'timer2', 'sync']) {
+        assert.strictEqual(outputs.isTimerEnabled(key, { mainTimerEnabled: true, timer2Enabled: true, syncEnabled: true }), true);
+        // a missing key, or no settings at all, counts as on
+        assert.strictEqual(outputs.isTimerEnabled(key, {}), true);
+        assert.strictEqual(outputs.isTimerEnabled(key, undefined), true);
+        assert.strictEqual(outputs.isTimerEnabled(key, null), true);
+    }
+    assert.strictEqual(outputs.isTimerEnabled('nope', { mainTimerEnabled: false }), true);
+});
+
+test('fix I-5: main.js refuses a switched-off timer in openOutput before canOpen', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'main.js'), 'utf8').replace(/\r\n/g, '\n');
+    const start = src.indexOf('function openOutput(');
+    assert.ok(start >= 0, 'openOutput exists');
+    const body = src.slice(start, src.indexOf('\n}\n', start));
+    const enabled = body.indexOf('isTimerEnabled(');
+    const can = body.indexOf('canOpen(');
+    assert.ok(enabled >= 0, 'openOutput calls isTimerEnabled');
+    assert.ok(can > enabled, 'and does it before canOpen');
+    assert.match(body.slice(enabled, can), /ok:\s*false,\s*reason:\s*'disabled'/);
+    assert.ok(!/screen\.getAllDisplays/.test(body.slice(0, enabled)), 'nothing else runs before the check');
+});

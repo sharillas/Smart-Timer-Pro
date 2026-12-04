@@ -187,13 +187,13 @@ Each timer has its own message. Every message command takes an optional `target`
 | `both` | Both timers |
 
 Any other value answers `400 Invalid target` and changes nothing. A command without `target`
-behaves as before the second timer had messages, so existing Companion buttons keep working.
+behaves as before the second timer had messages, so existing Companion buttons keep working (`hide` is the exception: it hides every timer).
 
 | Endpoint | Description |
 |---|---|
 | `GET /api/message/set?text=Hello&target=timer2` | Set the message text |
 | `GET /api/message/toggle?target=both` | Show/hide the message. With `both`: hides both when both are shown, otherwise shows both |
-| `GET /api/message/hide?target=main` | Force hide the message |
+| `GET /api/message/hide?target=main` | Force hide the message. Without `target` it hides every timer (hiding is always safe); with `target` only that one |
 | `GET /api/message/trigger?index=0` | Trigger a quick message by index (0-4) and show it live. Without `target` it goes to the destination saved with that message; with `target` that one is used instead |
 
 ### Quick Messages Management

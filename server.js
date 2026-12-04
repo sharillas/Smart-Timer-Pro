@@ -63,7 +63,13 @@ function emitMessages() {
 // so the image does not travel in every update, and the pages fetch it from /api/logo/:timer
 let logos = { main: '', timer2: '' };
 let logoVersion = { main: 0, timer2: 0 };
-let logoCounter = 0;
+// the logo version is time based and only grows, so a page that was left open across a server
+// restart never meets a ?v= it has already cached for another image
+let lastLogoVersion = 0;
+function nextLogoVersion() {
+    lastLogoVersion = Math.max(lastLogoVersion + 1, Date.now());
+    return lastLogoVersion;
+}
 const LOGO_TIMERS = ['main', 'timer2'];
 const IMAGE_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/;
 
@@ -187,15 +193,21 @@ function logoPath(timer) {
 // Every change gets a new version so a page knows when to fetch the image again.
 function setLogo(timer, image) {
     logos[timer] = image || '';
-    logoVersion[timer] = logos[timer] ? ++logoCounter : 0;
+    logoVersion[timer] = logos[timer] ? nextLogoVersion() : 0;
     const file = logoPath(timer);
     if (!file) return;
     if (logos[timer]) fs.writeFileSync(file, JSON.stringify({ image: logos[timer] }));
     else if (fs.existsSync(file)) fs.unlinkSync(file);
 }
 
+// the prefix is checked on the first characters only (the payload can be 25 MB), then the payload
+// has to decode to at least one byte
 function isImageDataUrl(value) {
-    return typeof value === 'string' && IMAGE_DATA_URL.test(value);
+    if (typeof value !== 'string') return false;
+    const m = IMAGE_DATA_URL.exec(value.slice(0, 100));
+    if (!m) return false;
+    const payload = value.slice(m[0].length);
+    return payload.length > 0 && Buffer.from(payload, 'base64').length > 0;
 }
 
 // ?timer= is main when it is absent; anything else than a known timer is refused (null)
@@ -237,7 +249,7 @@ function initPersistence() {
                 if (parsed && typeof parsed.image === 'string' && parsed.image) logos[t] = parsed.image;
             }
         } catch (e) { console.error('Could not load ' + path.basename(logoPath(t)), e); }
-        logoVersion[t] = logos[t] ? ++logoCounter : 0;
+        logoVersion[t] = logos[t] ? nextLogoVersion() : 0;
     });
 
     // Settings
@@ -1372,8 +1384,10 @@ app.get('/api/message/trigger', (req, res) => {
     }
 });
 
+// hiding is always safe: without a target it clears every timer (a quick message that was sent to
+// A + B, or to B alone, is cleared by the same Companion action), with a target only that one
 app.get('/api/message/hide', (req, res) => {
-    const target = messageTargetFrom(req);
+    const target = messageTargetFrom(req, 'both');
     if (!target) return res.status(400).send('Invalid target');
     messageStates(target).forEach((st) => { st.showMessage = false; });
     broadcast();
@@ -1462,6 +1476,7 @@ app.get('/api/settings', (req, res) => res.json(publicSettings()));
 
 // patch: validated settings. -> 'main' | 'timer2' | 'sync' for the first running timer that the
 // patch switches off (its *Enabled key is false), or null when there is none.
+const ENABLED_KEYS = { main: 'mainTimerEnabled', timer2: 'timer2Enabled', sync: 'syncEnabled' };
 function busyTimerSwitchedOff(patch) {
     if (patch.mainTimerEnabled === false && state.isRunning) return 'main';
     if (patch.timer2Enabled === false && state.timer2.isRunning) return 'timer2';
@@ -1626,7 +1641,13 @@ app.post('/api/profile/import', (req, res) => {
         const profileSettings = Object.prototype.hasOwnProperty.call(req.body.settings, 'syncHost')
             ? migrateSavedSettings(req.body.settings)
             : req.body.settings;
-        Object.assign(settings, validateSettingsPatch(profileSettings).value);
+        const importable = validateSettingsPatch(profileSettings).value;
+        // as in POST /api/settings a running timer cannot be switched off, but an import does not
+        // fail for it: the refused *Enabled:false keys are dropped and the rest is imported
+        for (let busy = busyTimerSwitchedOff(importable); busy; busy = busyTimerSwitchedOff(importable)) {
+            delete importable[ENABLED_KEYS[busy]];
+        }
+        Object.assign(settings, importable);
         rebindOscIfPortChanged();
         saveSettings();
     }

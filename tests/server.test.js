@@ -1734,3 +1734,162 @@ test('profile export carries quickMessageTargets; import without it sets every d
         assert.deepStrictEqual((await json('/api/messages/full')).body.map((m) => m.target), ['timer2', 'main', 'main']);
     });
 });
+
+// --- fix pass after the final review of phase 6 ---
+
+function importProfile(body) {
+    return api('/api/profile/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+}
+
+test('fix I-1: a profile import cannot switch off a running timer, it keeps the rest of the settings', async () => {
+    for (const c of BUSY_CASES) {
+        for (const p of c.start) await api(p);
+        const originalX = (await json('/api/settings')).body.timerX;
+        try {
+            const r = await importProfile({ settings: { [c.key]: false, timerX: 37 } });
+            assert.strictEqual(r.status, 200, 'an import does not fail for it: ' + c.key);
+            const s = (await json('/api/settings')).body;
+            assert.strictEqual(s[c.key], true, c.key + ' stays on while running');
+            assert.strictEqual(s.timerX, 37, 'the rest of the profile is imported');
+            assert.notStrictEqual(settingsOnDisk()[c.key], false);
+        } finally {
+            await api(c.pause);
+            await postSettings({ timerX: originalX });
+        }
+        // stopped: the same import switches it off
+        assert.strictEqual((await importProfile({ settings: { [c.key]: false } })).status, 200);
+        assert.strictEqual((await json('/api/settings')).body[c.key], false, c.key + ' after pause');
+        await postSettings({ [c.key]: true });
+    }
+});
+
+test('fix I-1: an import that switches off two running timers keeps both on', async () => {
+    await api('/api/reset?sec=300');
+    await api('/api/start');
+    await api('/api/timer2/reset?sec=300');
+    await api('/api/timer2/start');
+    try {
+        const r = await importProfile({ settings: { mainTimerEnabled: false, timer2Enabled: false, syncEnabled: false } });
+        assert.strictEqual(r.status, 200);
+        const s = (await json('/api/settings')).body;
+        assert.strictEqual(s.mainTimerEnabled, true);
+        assert.strictEqual(s.timer2Enabled, true);
+        assert.strictEqual(s.syncEnabled, false, 'the sync timer is not running, so it is switched off');
+    } finally {
+        await api('/api/pause');
+        await api('/api/timer2/pause');
+        await postSettings({ syncEnabled: true });
+    }
+});
+
+test('fix I-3: message/hide without a target hides every timer, with a target only that one', async () => {
+    await withMessages([], [], async () => {
+        await api('/api/messages/add?text=' + encodeURIComponent('A and B') + '&target=both');
+        // what a Companion slot sends, then what the Companion hide action sends
+        await api('/api/message/trigger?index=0');
+        let s = (await json('/api/state')).body;
+        assert.ok(s.showMessage && s.timer2.showMessage);
+        assert.strictEqual((await api('/api/message/hide')).status, 200);
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual(s.timer2.showMessage, false, 'the hide with no target clears the secondary too');
+
+        // a message that went to B alone is cleared as well
+        await api('/api/message/trigger?index=0&target=timer2');
+        await api('/api/message/hide');
+        assert.strictEqual((await json('/api/state')).body.timer2.showMessage, false);
+
+        // an explicit target hides only that one
+        await api('/api/message/trigger?index=0&target=both');
+        await api('/api/message/hide?target=main');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual(s.timer2.showMessage, true);
+        await api('/api/message/hide?target=timer2');
+        await api('/api/message/trigger?index=0&target=both');
+        await api('/api/message/hide?target=timer2');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, true);
+        assert.strictEqual(s.timer2.showMessage, false);
+    });
+});
+
+// starts a server over a data dir, reads the logo versions from its state and stops it again
+async function logoVersionsAfterStart(dir, port) {
+    const child = spawn(process.execPath, ['server.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PORT: String(port), STP_DATA_DIR: dir, HOST: '127.0.0.1' },
+        stdio: 'ignore',
+    });
+    try {
+        for (let i = 0; i < 40; i++) {
+            try {
+                const r = await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(500) });
+                return (await r.json()).logo;
+            } catch (e) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        throw new Error('Server did not start');
+    } finally {
+        child.kill();
+        await new Promise((r) => setTimeout(r, 200));
+    }
+}
+
+test('fix I-4: the same stored logo gets a different version on each server start', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-logover-'));
+    fs.writeFileSync(path.join(dir, 'logo.json'), JSON.stringify({ image: PNG_URL }));
+    fs.writeFileSync(path.join(dir, 'logo2.json'), JSON.stringify({ image: JPG_URL }));
+    try {
+        const first = await logoVersionsAfterStart(dir, PORT + 20);
+        const second = await logoVersionsAfterStart(dir, PORT + 20);
+        assert.ok(first.main > 1 && first.timer2 > 1, 'not a small counter that restarts: ' + JSON.stringify(first));
+        assert.notStrictEqual(second.main, first.main, 'a page left open across a restart must not reuse ?v=');
+        assert.notStrictEqual(second.timer2, first.timer2);
+        assert.ok(second.main > first.main && second.timer2 > first.timer2, 'and it only grows');
+        assert.notStrictEqual(first.main, first.timer2);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('fix I-4: a clear then an upload gives a larger version, and a re-upload too', async () => {
+    await clearLogos();
+    try {
+        await uploadLogo('main', PNG_URL);
+        const v1 = (await json('/api/state')).body.logo.main;
+        await api('/api/system/logo/clear?timer=main');
+        assert.strictEqual((await json('/api/state')).body.logo.main, 0, '0 still means no logo');
+        await uploadLogo('main', PNG_URL);
+        const v2 = (await json('/api/state')).body.logo.main;
+        assert.ok(v2 > v1, `${v2} > ${v1}`);
+        await uploadLogo('main', PNG_URL);
+        assert.ok((await json('/api/state')).body.logo.main > v2);
+        // an import is a new version as well
+        const profile = (await json('/api/profile/export')).body;
+        const v3 = (await json('/api/state')).body.logo.main;
+        await importProfile(profile);
+        assert.ok((await json('/api/state')).body.logo.main > v3);
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('fix M-2: an image with an empty or zero-byte payload is refused with 400', async () => {
+    await clearLogos();
+    try {
+        for (const image of ['data:image/png;base64,', 'data:image/png;base64,====', 'data:image/svg+xml;base64,\n']) {
+            assert.strictEqual((await uploadLogo('main', image)).status, 400, JSON.stringify(image));
+        }
+        assert.deepStrictEqual((await json('/api/state')).body.logo, { main: 0, timer2: 0 }, 'nothing was stored');
+        // an import ignores such a value as well
+        await importProfile({ logoData: 'data:image/png;base64,' });
+        assert.strictEqual((await json('/api/state')).body.logo.main, 0);
+        assert.strictEqual((await uploadLogo('main', PNG_URL)).status, 200);
+    } finally {
+        await clearLogos();
+    }
+});
