@@ -2484,6 +2484,8 @@
                 renderOutputs();
                 refreshOutputDisplays();
             });
+            // a monitor plugged in or unplugged while the app is open
+            if (api.onDisplaysChanged) api.onDisplaysChanged(function() { refreshOutputDisplays(); });
             refreshOutputs();
         }
 

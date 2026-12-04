@@ -1644,9 +1644,11 @@ function outputHarness(opts) {
     };
     const calls = [];
     let statusListener = null;
+    let displaysListener = null;
     const api = o.electron ? {
         getOutputStatus: () => Promise.resolve(JSON.parse(JSON.stringify(o.status))),
         onOutputStatus: (cb) => { statusListener = cb; },
+        onDisplaysChanged: (cb) => { displaysListener = cb; },
         getDisplays: () => Promise.resolve(o.displays),
         openOutput: (timer, kind) => { calls.push(['open', timer, kind]); return Promise.resolve({ ok: true }); },
         closeOutput: (timer, kind) => { calls.push(['close', timer, kind]); return Promise.resolve({ ok: true }); },
@@ -1682,7 +1684,7 @@ function outputHarness(opts) {
     const page = fn(win, doc, nav, { protocol: 'http:', origin: 'http://localhost:3000' }, fetchApi, () => '?pin=1234',
         (k) => I18N.en[k] || k, (f) => { timers.push(f); return timers.length; }, o.settings, touched,
         () => { spies.pending++; }, () => { spies.pending++; });
-    return { page, els, calls, fetched, opened, copied, spies, touched, timers, emit: (s) => statusListener(s), hasListener: () => !!statusListener };
+    return { page, els, calls, fetched, opened, copied, spies, touched, timers, emit: (s) => statusListener(s), emitDisplays: () => displaysListener(), setDisplays: (d) => { o.displays = d; }, hasDisplaysListener: () => !!displaysListener, hasListener: () => !!statusListener };
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -1847,4 +1849,25 @@ test('the page registers the output row at load and the Settings select is untou
     assert.match(pageFunctionSource('applyLanguage'), /renderOutputs\(\)/, 'a language change redraws the row');
     assert.match(pageFunctionSource('populateDisplaySelects'), /refreshOutputDisplays\(\)/, 'the strip menus follow the monitor list');
     assert.doesNotMatch(pageFunctionSource('populateDisplaySelects'), /buildDisplayMenu/);
+});
+
+test('a monitor plugged in after the app started enables the Display button without a reload', async () => {
+    const h = outputHarness({ displays: [{ id: 3, index: 0, width: 1280, height: 720, primary: true }] });
+    h.page.initOutputs();
+    await tick();
+    assert.ok(h.hasDisplaysListener(), 'onDisplaysChanged is registered');
+    assert.strictEqual(h.els['out-main-display'].disabled, true, 'no external monitor yet');
+    assert.strictEqual(h.els['out-main-display-caret'].disabled, true);
+
+    h.setDisplays([{ id: 7, index: 1, width: 1920, height: 1080, primary: false }, { id: 3, index: 0, width: 1280, height: 720, primary: true }]);
+    h.emitDisplays();
+    await tick();
+    assert.strictEqual(h.els['out-main-display'].disabled, false, 'the new monitor can be used');
+    assert.strictEqual(h.els['out-main-display-caret'].disabled, false);
+
+    h.setDisplays([{ id: 3, index: 0, width: 1280, height: 720, primary: true }]);
+    h.emitDisplays();
+    await tick();
+    assert.strictEqual(h.els['out-main-display'].disabled, true, 'and it goes away again when unplugged');
+    assert.strictEqual(h.spies.pending, 0, 'pending Settings are not touched');
 });

@@ -153,8 +153,8 @@ test('windowOutputOptions: null or missing saved values are ignored', () => {
     assert.deepStrictEqual([none.width, none.height], [800, 300]);
 });
 
-test('windowOutputOptions: transparent window has no frame', () => {
-    const o = outputs.windowOutputOptions('timer2', 'window', { displays: ONE, settings: {}, transparent: true });
+test('windowOutputOptions: main timer transparent window has no frame', () => {
+    const o = outputs.windowOutputOptions('main', 'window', { displays: ONE, settings: {}, transparent: true });
     assert.strictEqual(o.frame, false);
     assert.strictEqual(o.transparent, true);
     assert.strictEqual(o.hasShadow, false);
@@ -259,4 +259,19 @@ test('outputs.js does not require electron', () => {
     const path = require('node:path');
     const src = fs.readFileSync(path.join(__dirname, '..', 'lib', 'outputs.js'), 'utf8');
     assert.ok(!/require\(\s*['"]electron['"]\s*\)/.test(src));
+});
+
+test('a transparent background belongs to the main timer only: timer2 and sync keep a frame and an opaque background', () => {
+    for (const key of ['timer2', 'sync']) {
+        const w = outputs.windowOutputOptions(key, 'window', { displays: TWO, settings: {}, transparent: true });
+        assert.notStrictEqual(w.frame, false, key + ' Window keeps its frame, so it can be moved');
+        assert.ok(!w.transparent, key + ' Window is not transparent');
+        assert.strictEqual(w.backgroundColor, '#000000');
+        const d = outputs.windowOutputOptions(key, 'display', { displays: TWO, settings: {}, transparent: true });
+        assert.ok(!d.transparent, key + ' Display is not transparent');
+        assert.strictEqual(d.backgroundColor, '#000000');
+    }
+    const m = outputs.windowOutputOptions('main', 'window', { displays: TWO, settings: {}, transparent: true });
+    assert.strictEqual(m.transparent, true);
+    assert.strictEqual(m.frame, false);
 });

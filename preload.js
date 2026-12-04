@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onOutputStatus: (callback) => {
         ipcRenderer.on('output-status', (event, status) => callback(status));
     },
+    onDisplaysChanged: (callback) => {
+        ipcRenderer.on('displays-changed', () => callback());
+    },
     openWebTimer: (timer) => ipcRenderer.invoke('open-web-timer', timer),
     // Escape in presenter.html closes the output that shows it (kind omitted: Display or Window)
     closePresenter: () => ipcRenderer.invoke('close-output', 'main'),

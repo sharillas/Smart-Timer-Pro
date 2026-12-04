@@ -185,6 +185,12 @@ function broadcastOutputStatus() {
     }
 }
 
+function broadcastDisplaysChanged() {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+        try { mainWindow.webContents.send('displays-changed'); } catch (e) { /* ignore */ }
+    }
+}
+
 function forgetOutput(timerKey, kind, entry) {
     if (outputWindows[timerKey][kind] !== entry) return;
     outputWindows[timerKey][kind] = null;
@@ -383,6 +389,11 @@ app.whenReady().then(() => {
     // A screen that goes away takes its Display output with it
     screen.on('display-removed', closeLostDisplays);
     screen.on('display-metrics-changed', closeLostDisplays);
+    // a screen that appears (or goes away) is told to the operator page, so Display becomes available
+    // without a reload
+    ['display-added', 'display-removed', 'display-metrics-changed'].forEach((name) => {
+        screen.on(name, broadcastDisplaysChanged);
+    });
 
     // Optionally open the main timer output automatically at startup
     // (Display when there is an external monitor, otherwise a Window)
