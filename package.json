@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test tests/server.test.js tests/frontend.test.js tests/icons.test.js tests/gui.test.js tests/settings.test.js",
+    "test": "node --test tests/server.test.js tests/frontend.test.js tests/icons.test.js tests/gui.test.js tests/settings.test.js tests/outputs.test.js",
     "bump": "node scripts/bump-version.js",
     "bump:patch": "node scripts/bump-version.js patch",
     "bump:minor": "node scripts/bump-version.js minor",
