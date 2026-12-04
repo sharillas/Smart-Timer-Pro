@@ -521,8 +521,6 @@
             font: 600 10px var(--font-ui); letter-spacing: 0.04em; text-transform: uppercase;
         }
         .setting-group.is-active .set-tag { display: inline-flex; }
-        /* the groups of the other sources are locked and say how to unlock them */
-        .setting-group.is-active > .sync-locked-hint { display: none; }
         .setting-sub {
             font-size: 11px; font-weight: 600; letter-spacing: 0.08em;
             text-transform: uppercase; color: var(--text-dim);
@@ -1294,7 +1292,7 @@
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_sync_source">Active Source</span></h3>
                         <div class="custom-row" style="margin-bottom:10px">
-                            <select id="sync-provider" class="custom-input" style="flex:1" onchange="onSyncProviderChange()">
+                            <select id="sync-provider" class="custom-input" style="flex:1" aria-label="Active Source" data-i18n-label="sync_lbl_source" onchange="onSyncProviderChange(this)">
                                 <option value="none" data-i18n="sync_none">None</option>
                                 <option value="resolume">Resolume</option>
                                 <option value="pixera">Pixera (TCP API)</option>
@@ -1309,28 +1307,26 @@
                     </div>
                     <div class="setting-group" data-sync-provider="resolume">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Resolume</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
-                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-resolume-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()" disabled>
-                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" style="max-width:90px" onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" aria-label="IP address" data-i18n-label="sync_lbl_ip" onchange="markSettingsDirty(this)">
+                                <input type="number" id="sync-port" class="custom-input" placeholder="8080" min="1" max="65535" style="max-width:90px" aria-label="Port" data-i18n-label="sync_lbl_port" onchange="markSettingsDirty(this)">
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-target" class="custom-input" style="flex:1" onchange="saveSyncSettings()" disabled></select>
+                                <select id="sync-target" class="custom-input" style="flex:1" aria-label="Target column" data-i18n-label="sync_lbl_target" onchange="markSettingsDirty(this)"></select>
                             </div>
                         </div>
                     </div>
                     <div class="setting-group" data-sync-provider="pixera">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera (TCP API)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
-                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-pixera-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" onchange="saveSyncSettings()" disabled>
-                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" style="max-width:90px" onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-pixera-host" class="custom-input" data-i18n-ph="sync_host_ph" placeholder="IP (ex: 192.168.1.10)" aria-label="IP address" data-i18n-label="sync_lbl_ip" onchange="markSettingsDirty(this)">
+                                <input type="number" id="sync-pixera-port" class="custom-input" placeholder="4023" min="1" max="65535" style="max-width:90px" aria-label="Port" data-i18n-label="sync_lbl_port" onchange="markSettingsDirty(this)">
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" onchange="saveSyncSettings()" disabled>
-                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-pixera-timeline" class="custom-input" placeholder="Timeline name (ex: Timeline 1)" style="flex:1" aria-label="Timeline name" data-i18n-label="sync_lbl_timeline" onchange="markSettingsDirty(this)">
+                                <select id="sync-pixera-framing" class="custom-input" style="max-width:170px" aria-label="Framing" data-i18n-label="sync_lbl_framing" onchange="markSettingsDirty(this)">
                                     <option value="delimiter">JSON/TCP(dl) 0xPX</option>
                                     <option value="header">JSON/TCP pxr1</option>
                                 </select>
@@ -1339,31 +1335,29 @@
                     </div>
                     <div class="setting-group" data-sync-provider="http">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">Pixera / Watchout (HTTP)</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
-                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-http-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-http-url" class="custom-input" data-i18n-ph="sync_url_ph" placeholder="http://ip/api/..." aria-label="Address (URL)" data-i18n-label="sync_lbl_url" onchange="markSettingsDirty(this)">
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" onchange="saveSyncSettings()" disabled>
-                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()" disabled>
+                                <input type="text" id="sync-http-path" class="custom-input" placeholder="field.path (position 0-1)" style="flex:1" aria-label="Field path" data-i18n-label="sync_lbl_path" onchange="markSettingsDirty(this)">
+                                <input type="number" id="sync-http-duration" class="custom-input" placeholder="Duration (s)" min="1" max="359999" style="max-width:110px" aria-label="Duration (s)" data-i18n-label="sync_lbl_duration" onchange="markSettingsDirty(this)">
                             </div>
                         </div>
                     </div>
                     <div class="setting-group" data-sync-provider="osc">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title">OSC</span><span class="set-tag" data-i18n="sync_active">active</span></h3>
-                        <p class="setting-hint sync-locked-hint" data-i18n="sync_locked_hint">Select this source in Active Source to edit.</p>
                         <div id="sync-osc-fields">
                             <div class="custom-row" style="margin-bottom:8px">
-                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" style="max-width:90px" onchange="saveSyncSettings()" disabled>
-                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" onchange="saveSyncSettings()" disabled>
+                                <input type="number" id="sync-osc-port" class="custom-input" placeholder="9001" min="1" max="65535" style="max-width:90px" aria-label="Port" data-i18n-label="sync_lbl_port" onchange="markSettingsDirty(this)">
+                                <input type="text" id="sync-osc-address" class="custom-input" placeholder="/sync/position" style="flex:1" aria-label="OSC address" data-i18n-label="sync_lbl_address" onchange="markSettingsDirty(this)">
                             </div>
                             <div class="custom-row" style="margin-bottom:8px">
-                                <select id="sync-osc-mode" class="custom-input" style="flex:1" onchange="saveSyncSettings()" disabled>
+                                <select id="sync-osc-mode" class="custom-input" style="flex:1" aria-label="Mode" data-i18n-label="sync_lbl_mode" onchange="markSettingsDirty(this)">
                                     <option value="position" data-i18n="sync_mode_position">Position (0-1) + duration</option>
                                     <option value="seconds" data-i18n="sync_mode_seconds">Remaining seconds</option>
                                 </select>
-                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" style="max-width:110px" onchange="saveSyncSettings()" disabled>
+                                <input type="number" id="sync-duration" class="custom-input" placeholder="Duration (s)" min="1" max="359999" style="max-width:110px" aria-label="Duration (s)" data-i18n-label="sync_lbl_duration" onchange="markSettingsDirty(this)">
                             </div>
                         </div>
                     </div>
@@ -1907,7 +1901,21 @@
                 grp_updates: 'Updates',
                 thresholds_note: 'These also apply to the Second Timer.',
                 sync_active: 'active',
-                sync_locked_hint: 'Select this source in Active Source to edit.',
+                sync_lbl_source: 'Active Source',
+                sync_lbl_ip: 'IP address',
+                sync_lbl_port: 'Port',
+                sync_lbl_target: 'Target column',
+                sync_lbl_timeline: 'Timeline name',
+                sync_lbl_framing: 'Framing',
+                sync_lbl_url: 'Address (URL)',
+                sync_lbl_path: 'Field path',
+                sync_lbl_duration: 'Duration (s)',
+                sync_lbl_address: 'OSC address',
+                sync_lbl_mode: 'Mode',
+                test_invalid: 'Not tested. {field}: {reason}.',
+                test_rejected: 'The server refused the test: {details}',
+                test_failed: 'Test failed',
+                err_too_long: 'at most {max} characters',
                 ind_bar: 'Loading bar',
                 ind_semaforo: 'Semáforo',
                 ind_clock: 'Clock',
@@ -2064,7 +2072,21 @@
                 grp_updates: 'Atualizações',
                 thresholds_note: 'Também valem para o Timer Secundário.',
                 sync_active: 'ativa',
-                sync_locked_hint: 'Escolha esta fonte em Fonte ativa para editar.',
+                sync_lbl_source: 'Fonte ativa',
+                sync_lbl_ip: 'Endereço IP',
+                sync_lbl_port: 'Porta',
+                sync_lbl_target: 'Coluna de destino',
+                sync_lbl_timeline: 'Nome da timeline',
+                sync_lbl_framing: 'Enquadramento',
+                sync_lbl_url: 'Endereço (URL)',
+                sync_lbl_path: 'Caminho do campo',
+                sync_lbl_duration: 'Duração (s)',
+                sync_lbl_address: 'Endereço OSC',
+                sync_lbl_mode: 'Modo',
+                test_invalid: 'Não testado. {field}: {reason}.',
+                test_rejected: 'O servidor recusou o teste: {details}',
+                test_failed: 'O teste falhou',
+                err_too_long: 'no máximo {max} caracteres',
                 ind_bar: 'Loading bar',
                 ind_semaforo: 'Semáforo',
                 ind_clock: 'Relógio',
@@ -2084,6 +2106,9 @@
             });
             document.querySelectorAll('[data-i18n-ph]').forEach(function(el) {
                 el.placeholder = t(el.getAttribute('data-i18n-ph'));
+            });
+            document.querySelectorAll('[data-i18n-label]').forEach(function(el) {
+                el.setAttribute('aria-label', t(el.getAttribute('data-i18n-label')));
             });
             updatePinControls();
             renderApplyBar();
@@ -2247,14 +2272,16 @@
         };
 
         // --- SETTINGS: the form, the applied settings, and the difference between them ---
-        // One record per field of the Settings column that is a setting. External Sync is not here
-        // (its fields still save at once) and neither is the PIN (it has its own two controls).
+        // One record per field of the Settings column that is a setting, the External Sync fields among them.
+        // FOLLOW and the display selects of the sync strip are not here (they act at once) and neither is
+        // the PIN (it has its own two controls).
         //   id, key   the field and the setting it edits
         //   kind      'number' | 'checkbox' | 'select' | 'color' | 'text'
         //   min, max, integer   limits of a number, the same as in lib/settings-schema.js
         //   values    options of a select as the server stores them (a numeric option is a number)
         //   numeric   a select of numeric ids; nothing selected is null
         //   required  a text that cannot be empty
+        //   maxLength the longest text the server takes (a text, or the select of the sync target)
         //   other     the option of a select that stands for "a value that is not in the list"
         //   replaces  this field gives the value when the first field of the same key holds that option
         //   sameAs    the option 'same' stands for the value of that other setting
@@ -2313,7 +2340,22 @@
             { id: 'set-osc-host', key: 'oscHost', kind: 'text' },
             { id: 'set-osc-port', key: 'oscPort', kind: 'number', min: 1, max: 65535, integer: true },
             { id: 'set-osc-path', key: 'oscPath', kind: 'text' },
-            { id: 'set-https', key: 'httpsEnabled', kind: 'checkbox' }
+            { id: 'set-https', key: 'httpsEnabled', kind: 'checkbox' },
+            { id: 'sync-provider', key: 'syncProvider', kind: 'select', values: ['none', 'resolume', 'pixera', 'http', 'osc'] },
+            { id: 'sync-host', key: 'syncHost', kind: 'text', maxLength: 2048 },
+            { id: 'sync-port', key: 'syncPort', kind: 'number', min: 1, max: 65535, integer: true },
+            { id: 'sync-target', key: 'syncTarget', kind: 'select', maxLength: 64 },
+            { id: 'sync-pixera-host', key: 'syncPixeraHost', kind: 'text', maxLength: 2048 },
+            { id: 'sync-pixera-port', key: 'syncPixeraPort', kind: 'number', min: 1, max: 65535, integer: true },
+            { id: 'sync-pixera-timeline', key: 'syncPixeraTimeline', kind: 'text', required: true, maxLength: 255 },
+            { id: 'sync-pixera-framing', key: 'syncPixeraFraming', kind: 'select', values: ['delimiter', 'header'] },
+            { id: 'sync-http-url', key: 'syncHttpUrl', kind: 'text', maxLength: 2048 },
+            { id: 'sync-http-path', key: 'syncHttpPath', kind: 'text', required: true, maxLength: 255 },
+            { id: 'sync-http-duration', key: 'syncHttpDuration', kind: 'number', min: 1, max: 359999 },
+            { id: 'sync-osc-port', key: 'syncOscPort', kind: 'number', min: 1, max: 65535, integer: true },
+            { id: 'sync-osc-address', key: 'syncOscAddress', kind: 'text', required: true, maxLength: 255 },
+            { id: 'sync-osc-mode', key: 'syncOscMode', kind: 'select', values: ['position', 'seconds'] },
+            { id: 'sync-duration', key: 'syncDuration', kind: 'number', min: 1, max: 359999 }
         ];
 
         // The functions from here to stageAudioChange touch no element of the page: tests/gui.test.js runs them.
@@ -2387,6 +2429,7 @@
                 return { ok: false, error: 'not_an_option' };
             }
             if (field.required && text === '') return { ok: false, error: 'empty' };
+            if (field.maxLength !== undefined && text.length > field.maxLength) return { ok: false, error: 'too_long' };
             return { ok: true, value: text };
         }
 
@@ -2650,6 +2693,13 @@
             });
             settingsPendingCount = countPendingChanges(pending, pinChange, stagedAudio);
             renderApplyBar();
+            // the "active" tag follows the source the form selects; a test result is only about the values it tested
+            markSyncActiveGroup(document.getElementById('sync-provider').value);
+            var signature = syncFieldsSignature();
+            if (signature !== syncSignatureSeen) {
+                syncSignatureSeen = signature;
+                clearSyncTestResult();
+            }
         }
 
         // el: the field the operator has just changed
@@ -2738,11 +2788,18 @@
             if (title) parts.push(title.textContent.trim());
             var row = el.closest('.setting-row');
             var label = row ? row.querySelector('.setting-label') : null;
-            if (label) parts.push(label.textContent.trim());
+            if (label) {
+                parts.push(label.textContent.trim());
+            } else {
+                // a field with no visible label is named by its aria-label, unless that repeats the group
+                var named = el.getAttribute('aria-label');
+                if (named && named !== parts[parts.length - 1]) parts.push(named);
+            }
             return parts.length ? parts.join(' › ') : el.id;
         }
 
         function settingsErrorText(field, error) {
+            if (error === 'too_long') return t('err_too_long').replace('{max}', String(field.maxLength));
             if (field.kind !== 'number') return t('err_empty');
             if (error === 'not_integer') return t('err_integer');
             if (field.min === undefined || field.max === undefined) return t('err_number');
@@ -2990,67 +3047,33 @@
         }
 
         // --- EXTERNAL SYNC TIMER ---
-        function saveSyncSettings() {
-            var provider = document.getElementById('sync-provider').value;
-            var patch = { syncProvider: provider };
-            if (provider === 'resolume') {
-                patch.syncHost = document.getElementById('sync-host').value.trim();
-                patch.syncPort = parseInt(document.getElementById('sync-port').value) || 8080;
-                patch.syncTarget = document.getElementById('sync-target').value;
-            } else if (provider === 'pixera') {
-                patch.syncHost = document.getElementById('sync-pixera-host').value.trim();
-                patch.syncPixeraPort = parseInt(document.getElementById('sync-pixera-port').value) || 4023;
-                patch.syncPixeraTimeline = document.getElementById('sync-pixera-timeline').value.trim() || 'Timeline 1';
-                patch.syncPixeraFraming = document.getElementById('sync-pixera-framing').value;
-            } else if (provider === 'http') {
-                patch.syncHttpUrl = document.getElementById('sync-http-url').value.trim();
-                patch.syncHttpPath = document.getElementById('sync-http-path').value.trim() || 'position';
-                patch.syncHttpDuration = parseInt(document.getElementById('sync-http-duration').value) || 60;
-                patch.syncHost = document.getElementById('sync-http-url').value.trim();
-            } else if (provider === 'osc') {
-                patch.syncOscPort = parseInt(document.getElementById('sync-osc-port').value) || 9001;
-                patch.syncOscAddress = document.getElementById('sync-osc-address').value.trim() || '/sync/position';
-                patch.syncOscMode = document.getElementById('sync-osc-mode').value;
-                patch.syncDuration = parseInt(document.getElementById('sync-duration').value) || 60;
-            }
-            fetchApi('/api/settings' + pinQuery(), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(patch)
-            });
-        }
-
-        // the group of the source in use shows the "active" tag and can be edited; the groups of the
-        // other sources stay readable but locked, because saveSyncSettings only sends the fields of
-        // the selected source (a value typed in another group would not be stored)
+        // The source the form selects shows the "active" tag. Every group stays editable: what is typed
+        // waits for APPLY like any other setting.
         function markSyncActiveGroup(p) {
             var groups = document.querySelectorAll('.setting-group[data-sync-provider]');
             for (var i = 0; i < groups.length; i++) {
-                var active = groups[i].getAttribute('data-sync-provider') === p;
-                groups[i].classList.toggle('is-active', active);
-                var fields = groups[i].querySelectorAll('input, select');
-                for (var j = 0; j < fields.length; j++) fields[j].disabled = !active;
+                groups[i].classList.toggle('is-active', groups[i].getAttribute('data-sync-provider') === p);
             }
         }
 
-        function onSyncProviderChange() {
-            markSyncActiveGroup(document.getElementById('sync-provider').value);
-            saveSyncSettings();
+        // el: the Active Source select
+        function onSyncProviderChange(el) {
+            markSyncActiveGroup(el.value);
+            clearSyncTestResult();
+            markSettingsDirty(el);
         }
 
-        function populateSyncTargets() {
+        // the options of the target select, built once: writeSettingsForm sets its value like any other field
+        function buildSyncTargets() {
             var sel = document.getElementById('sync-target');
             if (!sel) return;
-            var current = currentSettings ? currentSettings.syncTarget : '1';
             var options = '<option value="selected" data-i18n="sync_selected">Selected clip (active column)</option>';
             for (var i = 1; i <= 40; i++) {
-                options += '<option value="' + i + '"' + (String(current) === String(i) ? ' selected' : '') + '>Column ' + i + '</option>';
-            }
-            if (current === 'selected') {
-                options = options.replace('value="selected"', 'value="selected" selected');
+                options += '<option value="' + i + '">Column ' + i + '</option>';
             }
             sel.innerHTML = options;
         }
+        buildSyncTargets();
 
         function populateSyncDisplays() {
             var sel = document.getElementById('sync-display');
@@ -3073,24 +3096,9 @@
             };
         }
 
+        // what follows the server at once: the display selects and FOLLOW. The connection fields are
+        // the settings form's, so a value typed there is not overwritten.
         function populateSyncSettings(s) {
-            var p = s.syncProvider || 'none';
-            document.getElementById('sync-provider').value = p;
-            document.getElementById('sync-host').value = s.syncHost || '';
-            document.getElementById('sync-port').value = s.syncPort !== undefined ? s.syncPort : 8080;
-            document.getElementById('sync-pixera-host').value = s.syncHost || '';
-            document.getElementById('sync-pixera-port').value = s.syncPixeraPort !== undefined ? s.syncPixeraPort : 4023;
-            document.getElementById('sync-pixera-timeline').value = s.syncPixeraTimeline || 'Timeline 1';
-            document.getElementById('sync-pixera-framing').value = s.syncPixeraFraming || 'delimiter';
-            document.getElementById('sync-http-url').value = s.syncHttpUrl || '';
-            document.getElementById('sync-http-path').value = s.syncHttpPath || 'position';
-            document.getElementById('sync-http-duration').value = s.syncHttpDuration !== undefined ? s.syncHttpDuration : 60;
-            document.getElementById('sync-osc-port').value = s.syncOscPort !== undefined ? s.syncOscPort : 9001;
-            document.getElementById('sync-osc-address').value = s.syncOscAddress || '/sync/position';
-            document.getElementById('sync-osc-mode').value = s.syncOscMode || 'position';
-            document.getElementById('sync-duration').value = s.syncDuration !== undefined ? s.syncDuration : 60;
-            markSyncActiveGroup(p);
-            populateSyncTargets();
             populateSyncDisplays();
             populateTimer2Displays();
             updateSyncFollowButton(!!s.syncFollow);
@@ -3114,23 +3122,89 @@
             api('sync/' + cmd);
         }
 
-        function syncTest() {
-            var el = document.getElementById('sync-test-result');
-            if (el) {
-                el.textContent = '...';
-                el.style.color = 'var(--text-dim)';
+        // The keys TEST CONNECTION sends: the source and the fields of its group. formValues: one value per
+        // setting (readSettingsForm().values); baselineProvider is the source when the form does not say.
+        function syncTestPatch(baselineProvider, formValues) {
+            var groups = {
+                resolume: ['syncHost', 'syncPort', 'syncTarget'],
+                pixera: ['syncPixeraHost', 'syncPixeraPort', 'syncPixeraTimeline', 'syncPixeraFraming'],
+                http: ['syncHttpUrl', 'syncHttpPath', 'syncHttpDuration'],
+                osc: ['syncOscPort', 'syncOscAddress', 'syncOscMode', 'syncDuration']
+            };
+            var provider = formValues.syncProvider !== undefined ? formValues.syncProvider : baselineProvider;
+            var out = { syncProvider: provider };
+            (groups[provider] || []).forEach(function(key) { out[key] = formValues[key]; });
+            return out;
+        }
+
+        // form: what readSettingsForm gives. -> { error, patch }: the first invalid field of the chosen group
+        // (and no patch), or the patch to send (and no error). A field of another group does not matter.
+        function syncTestPlan(baselineProvider, form) {
+            var patch = syncTestPatch(baselineProvider, form.values);
+            for (var i = 0; i < form.errors.length; i++) {
+                if (Object.prototype.hasOwnProperty.call(patch, form.errors[i].key)) return { error: form.errors[i], patch: null };
             }
-            fetchApi('/api/sync/test' + pinQuery()).then(function(r) {
+            return { error: null, patch: patch };
+        }
+
+        var syncTestSeq = 0;            // counts the tests started and the results cleared: a late answer is dropped
+        var syncSignatureSeen = null;   // the sync fields when the result was last cleared
+
+        function showSyncTestResult(text, kind) {
+            var el = document.getElementById('sync-test-result');
+            if (!el) return;
+            el.textContent = text;
+            el.style.color = kind === 'ok' ? 'var(--green)' : (kind === 'error' ? 'var(--red)' : 'var(--text-dim)');
+        }
+
+        function clearSyncTestResult() {
+            syncTestSeq++;
+            showSyncTestResult('', '');
+        }
+
+        // what the sync fields hold now: a different text is a change of any of them
+        function syncFieldsSignature() {
+            var parts = [];
+            SETTINGS_FIELDS.forEach(function(field) {
+                if (!/^sync/.test(field.key)) return;
+                var el = document.getElementById(field.id);
+                parts.push(el ? el.value : '');
+            });
+            return parts.join('\u0001');
+        }
+
+        // TEST CONNECTION tests the values in the form, applied or not, and stores nothing
+        function syncTest() {
+            if (!settingsBaseline) return;
+            var plan = syncTestPlan(settingsBaseline.syncProvider, readSettingsForm());
+            if (plan.error) {
+                var badEl = document.getElementById(plan.error.id);
+                showSyncTestResult(t('test_invalid')
+                    .replace('{field}', settingsFieldName(badEl))
+                    .replace('{reason}', settingsErrorText(settingsFieldById(plan.error.id), plan.error.error)), 'error');
+                focusSettingsField(badEl);
+                return;
+            }
+            var seq = ++syncTestSeq;
+            showSyncTestResult('...', '');
+            fetchApi('/api/sync/test' + pinQuery(), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(plan.patch)
+            }).then(function(r) {
+                if (r.status === 400) {
+                    return r.json().then(function(body) {
+                        var details = body && body.details && body.details.length ? body.details.join('; ') : '';
+                        return { ok: false, detail: t('test_rejected').replace('{details}', details) };
+                    });
+                }
+                if (!r.ok) return { ok: false, detail: 'HTTP ' + r.status };
                 return r.json();
             }).then(function(d) {
-                if (!el) return;
-                el.textContent = (d.ok ? '\u2713 ' : '\u2717 ') + d.detail;
-                el.style.color = d.ok ? 'var(--green)' : 'var(--red)';
+                if (seq !== syncTestSeq) return;
+                showSyncTestResult((d.ok ? '\u2713 ' : '\u2717 ') + d.detail, d.ok ? 'ok' : 'error');
             }).catch(function() {
-                if (el) {
-                    el.textContent = 'Test failed';
-                    el.style.color = 'var(--red)';
-                }
+                if (seq === syncTestSeq) showSyncTestResult(t('test_failed'), 'error');
             });
         }
 

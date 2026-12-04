@@ -51,7 +51,7 @@ test('every v3.0.1 id still exists exactly once', () => {
 
 test('every i18n key used in the markup exists in EN and PT', () => {
     const I18N = i18nTable();
-    const keys = attributeValues('data-i18n').concat(attributeValues('data-i18n-ph'));
+    const keys = attributeValues('data-i18n').concat(attributeValues('data-i18n-ph'), attributeValues('data-i18n-label'));
     assert.ok(keys.length > 0, 'expected data-i18n keys in the markup');
     const missing = [];
     for (const key of new Set(keys)) {
@@ -444,8 +444,16 @@ test('lower panels: three and three, in the order of the plan', () => {
 
 const SYNC_SOURCES = ['resolume', 'pixera', 'http', 'osc'];
 
-test('sync groups that are not the active source are locked (finding A)', () => {
+const SYNC_FIELD_IDS = [
+    'sync-provider', 'sync-host', 'sync-port', 'sync-target',
+    'sync-pixera-host', 'sync-pixera-port', 'sync-pixera-timeline', 'sync-pixera-framing',
+    'sync-http-url', 'sync-http-path', 'sync-http-duration',
+    'sync-osc-port', 'sync-osc-address', 'sync-osc-mode', 'sync-duration',
+];
+
+test('sync fields wait for APPLY: no lock, no saving handler, a readable name each (phase 4)', () => {
     const sync = sectionMarkup('sync');
+    const I18N = i18nTable();
     for (const p of SYNC_SOURCES) {
         const start = sync.indexOf('data-sync-provider="' + p + '"');
         assert.ok(start >= 0, 'group of source ' + p);
@@ -453,23 +461,46 @@ test('sync groups that are not the active source are locked (finding A)', () => 
         const group = sync.slice(start, next < 0 ? sync.length : next);
         const fields = group.match(/<(?:input|select)\b[^>]*>/g) || [];
         assert.ok(fields.length > 0, 'group ' + p + ' has fields');
-        // before the settings arrive no source is active, so the markup starts locked
-        assert.deepStrictEqual(fields.filter((f) => !/\sdisabled(\s|>)/.test(f)), [],
-            'fields of group ' + p + ' that are not disabled in the markup');
-        assert.strictEqual((group.match(/data-i18n="sync_locked_hint"/g) || []).length, 1,
-            'group ' + p + ' has one hint line');
+        assert.deepStrictEqual(fields.filter((f) => /\sdisabled(\s|>)/.test(f)), [], 'fields of group ' + p + ' that are disabled in the markup');
+        assert.ok(!/sync_locked_hint|sync-locked-hint/.test(group), 'group ' + p + ' has no locked hint');
     }
-    const I18N = i18nTable();
-    assert.strictEqual(I18N.en.sync_locked_hint, 'Select this source in Active Source to edit.');
-    assert.strictEqual(I18N.pt.sync_locked_hint, 'Escolha esta fonte em Fonte ativa para editar.');
+    assert.ok(!('sync_locked_hint' in I18N.en) && !('sync_locked_hint' in I18N.pt), 'the locked hint text is gone');
+    assert.ok(!/sync-locked-hint/.test(styleSheet()), 'the locked hint style is gone');
+    assert.ok(!/saveSyncSettings/.test(html), 'nothing saves a sync field at once any more');
+    for (const id of SYNC_FIELD_IDS) {
+        const tag = html.match(new RegExp('<(?:input|select)\\b[^>]*\\sid="' + id + '"[^>]*>'));
+        assert.ok(tag, id + ' is in the markup');
+        const handler = (tag[0].match(/\sonchange="([^"]*)"/) || [])[1];
+        assert.ok(handler === 'markSettingsDirty(this)' || handler === 'onSyncProviderChange(this)', id + ' reports a change to APPLY, got ' + handler);
+        const label = (tag[0].match(/\sdata-i18n-label="([^"]+)"/) || [])[1];
+        assert.ok(label && /\saria-label="[^"]+"/.test(tag[0]), id + ' has a name for the error messages');
+        assert.ok(I18N.en[label] && I18N.pt[label] && I18N.pt[label] !== I18N.en[label], id + ' name is translated: ' + label);
+    }
+    // the groups only show which source the form selects
     const mark = functionBody('markSyncActiveGroup');
-    assert.match(mark, /\.disabled = !active/, 'markSyncActiveGroup enables the active group and disables the others');
-    assert.match(functionBody('onSyncProviderChange'), /markSyncActiveGroup\(/, 'a change of source updates the groups');
-    assert.match(functionBody('populateSyncSettings'), /markSyncActiveGroup\(/, 'settings from the server update the groups');
-    // what is sent to the server did not change: only the fields of the selected source
-    const save = functionBody('saveSyncSettings');
-    assert.match(save, /var patch = \{ syncProvider: provider \};/, 'saveSyncSettings still starts from the selected source');
-    assert.strictEqual((save.match(/patch\.\w+ = /g) || []).length, 15, 'saveSyncSettings sends the same fields as before');
+    assert.ok(!/disabled/.test(mark), 'markSyncActiveGroup locks nothing');
+    assert.match(mark, /is-active/, 'markSyncActiveGroup moves the active tag');
+    const change = functionBody('onSyncProviderChange');
+    assert.match(change, /markSyncActiveGroup\(/, 'a change of source updates the tag');
+    assert.match(change, /clearSyncTestResult\(\)/, 'and clears the test result');
+    assert.ok(!/fetchApi/.test(change), 'and sends nothing');
+    assert.match(functionBody('refreshSettingsPending'), /markSyncActiveGroup\(document\.getElementById\('sync-provider'\)\.value\)/, 'the tag follows the form on every refresh');
+});
+
+test('sync form fields are written by the settings form only', () => {
+    const populate = functionBody('populateSyncSettings');
+    assert.ok(!/sync-(provider|host|port|target|pixera|http|osc|duration)/.test(populate), 'populateSyncSettings no longer writes the config fields');
+    assert.match(populate, /updateSyncFollowButton/, 'FOLLOW still follows the server');
+    assert.match(populate, /populateSyncDisplays\(\)/, 'the display selects still follow the server');
+    assert.ok(!/function populateSyncTargets/.test(html), 'the targets are not rebuilt from the applied settings');
+    // the select has its options once, so writeSettingsForm can set its value
+    const sync = sectionMarkup('sync');
+    assert.match(sync, /<select id="sync-target"[^>]*><\/select>/, 'the options are not in the markup');
+    const build = functionBody('buildSyncTargets');
+    assert.match(build, /i <= 40/, 'columns 1 to 40');
+    assert.match(build, /value="selected"/, 'and the selected clip');
+    assert.ok(!/currentSettings/.test(build), 'built without the settings');
+    assert.strictEqual((inlineScript().match(/\n\s*buildSyncTargets\(\);/g) || []).length, 1, 'built once, at start');
 });
 
 test('timer and section names in EN and PT (finding B)', () => {
@@ -709,6 +740,7 @@ const { SETTINGS_SCHEMA } = require('../lib/settings-schema');
 const SETTINGS_HELPERS = [
     'sameSettingValue', 'parseSettingsField', 'diffSettings', 'mergeRemoteSettings',
     'settingsBaselineFrom', 'touchedSettingKeys', 'settingsFormValues', 'changesLabelKey', 'presetPatch',
+    'syncTestPatch', 'syncTestPlan',
 ];
 
 // SETTINGS_FIELDS and the pure settings helpers of the page script, run outside the browser
@@ -872,11 +904,15 @@ test('every settings field in the form is listed in SETTINGS_FIELDS', () => {
     }
     assert.ok(inForm.length >= 50, 'expected the settings fields in the markup, found ' + inForm.length);
     assert.deepStrictEqual(inForm.filter((id) => !listed.includes(id)), [], 'fields of the form without a SETTINGS_FIELDS record');
-    assert.deepStrictEqual(listed.filter((id) => !inForm.includes(id)), [], 'SETTINGS_FIELDS records without a field in the form');
-    // External Sync keeps saving at once in this phase, and the PIN is handled apart
+    assert.deepStrictEqual(listed.filter((id) => !inForm.includes(id) && !SYNC_FIELD_IDS.includes(id)), [], 'SETTINGS_FIELDS records without a field in the form');
+    // the External Sync fields are in it (phase 4); the PIN is handled apart
     const sync = sectionMarkup('sync');
-    assert.deepStrictEqual(listed.filter((id) => sync.includes(' id="' + id + '"')), [], 'no External Sync field in SETTINGS_FIELDS');
-    assert.ok(!SETTINGS_FIELDS.some((f) => f.key === 'apiPin' || /^sync/.test(f.key)), 'no PIN and no sync setting in SETTINGS_FIELDS');
+    const syncInForm = (sync.match(/<(?:input|select)\b[^>]*\sid="sync-[^"]+"[^>]*>/g) || [])
+        .map((tag) => tag.match(/\sid="([^"]+)"/)[1]).filter((id) => id !== 'sync-display');
+    assert.deepStrictEqual(syncInForm.slice().sort(), SYNC_FIELD_IDS.slice().sort(), 'the sync section holds the 15 fields and the display select');
+    assert.deepStrictEqual(SYNC_FIELD_IDS.filter((id) => !listed.includes(id)), [], 'every sync field has a SETTINGS_FIELDS record');
+    assert.ok(!listed.includes('sync-display'), 'the display select and FOLLOW stay immediate');
+    assert.ok(!SETTINGS_FIELDS.some((f) => f.key === 'apiPin' || f.key === 'syncFollow'), 'no PIN and no FOLLOW in SETTINGS_FIELDS');
     // the kind matches the control
     for (const f of SETTINGS_FIELDS) {
         const tag = html.match(new RegExp('<(input|select)\\b[^>]*\\sid="' + f.id + '"[^>]*>'));
@@ -904,6 +940,9 @@ test('SETTINGS_FIELDS follows the rules of the server', () => {
             if (min !== undefined) assert.strictEqual(Number(min), f.min, 'min attribute of ' + f.id);
             if (max !== undefined) assert.strictEqual(Number(max), f.max, 'max attribute of ' + f.id);
         }
+        if (f.maxLength !== undefined) assert.strictEqual(f.maxLength, rule.maxLength, 'maxLength of ' + f.id);
+        if (/^sync/.test(f.key) && rule.type === 'string') assert.strictEqual(f.maxLength, rule.maxLength, f.id + ' mirrors the text limit');
+        if (/^sync/.test(f.key) && rule.type === 'enum') assert.deepStrictEqual(f.values, rule.values, f.id + ' lists the options of the server');
         if (f.kind === 'checkbox') assert.strictEqual(rule.type, 'boolean', f.key + ' is true/false on the server');
         if (f.kind === 'color') assert.strictEqual(rule.type, 'color', f.key + ' is a colour on the server');
         if (f.values) assert.deepStrictEqual(f.values, rule.values, 'options of ' + f.id);
@@ -1011,8 +1050,8 @@ test('the change count has singular and plural in EN and PT', () => {
     const I18N = i18nTable();
     for (const lang of ['en', 'pt']) {
         for (const key of ['changes_none', 'changes_one', 'changes_many', 'discard', 'applied', 'apply_invalid',
-            'apply_rejected', 'apply_failed', 'err_number', 'err_range', 'err_integer', 'err_empty',
-            'pin_remove', 'pin_keep', 'pin_remove_ph', 'pin_hint']) {
+            'apply_rejected', 'apply_failed', 'err_number', 'err_range', 'err_integer', 'err_empty', 'err_too_long',
+            'test_invalid', 'test_rejected', 'test_failed', 'pin_remove', 'pin_keep', 'pin_remove_ph', 'pin_hint']) {
             assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key] !== '', lang + '.' + key + ' exists');
         }
         assert.match(I18N[lang].changes_one, /\b1\b/, lang + ': the singular says 1');
@@ -1202,4 +1241,217 @@ test('presetPatch clamps a saved preset into the range the server accepts', () =
     assert.ok(!('colorNormal' in out), 'a value that cannot be read at all is left out, not sent');
     assert.ok(!('extra' in out), 'only the preset keys are taken');
     assert.ok(!('bgMode' in presetPatch({ bgMode: 'sparkle' }, keys, SETTINGS_FIELDS)), 'a select value that is not an option is left out');
+});
+
+// --- phase 4, task 2: External Sync fields under APPLY, TEST CONNECTION with the pending values ---
+
+const SYNC_GROUP_KEYS = {
+    resolume: ['syncHost', 'syncPort', 'syncTarget'],
+    pixera: ['syncPixeraHost', 'syncPixeraPort', 'syncPixeraTimeline', 'syncPixeraFraming'],
+    http: ['syncHttpUrl', 'syncHttpPath', 'syncHttpDuration'],
+    osc: ['syncOscPort', 'syncOscAddress', 'syncOscMode', 'syncDuration'],
+};
+
+test('SETTINGS_FIELDS has the sync fields with the keys and limits of the server', () => {
+    const { SETTINGS_FIELDS } = settingsHelpers();
+    const expected = {
+        'sync-provider': 'syncProvider', 'sync-host': 'syncHost', 'sync-port': 'syncPort', 'sync-target': 'syncTarget',
+        'sync-pixera-host': 'syncPixeraHost', 'sync-pixera-port': 'syncPixeraPort',
+        'sync-pixera-timeline': 'syncPixeraTimeline', 'sync-pixera-framing': 'syncPixeraFraming',
+        'sync-http-url': 'syncHttpUrl', 'sync-http-path': 'syncHttpPath', 'sync-http-duration': 'syncHttpDuration',
+        'sync-osc-port': 'syncOscPort', 'sync-osc-address': 'syncOscAddress', 'sync-osc-mode': 'syncOscMode',
+        'sync-duration': 'syncDuration',
+    };
+    for (const id of Object.keys(expected)) {
+        const f = fieldById(SETTINGS_FIELDS, id);
+        assert.strictEqual(f.key, expected[id], 'key of ' + id);
+        const rule = SETTINGS_SCHEMA[f.key];
+        assert.ok(rule, 'the server has a rule for ' + f.key);
+        if (f.kind === 'number') {
+            assert.deepStrictEqual([f.min, f.max, f.integer === true], [rule.min, rule.max, rule.integer === true], 'limits of ' + id);
+        }
+        if (f.kind === 'text') assert.strictEqual(f.maxLength, rule.maxLength, 'text limit of ' + id);
+    }
+    for (const id of ['sync-http-path', 'sync-pixera-timeline', 'sync-osc-address']) {
+        assert.strictEqual(fieldById(SETTINGS_FIELDS, id).required, true, id + ' cannot be empty');
+    }
+    for (const id of ['sync-host', 'sync-pixera-host', 'sync-http-url']) {
+        assert.ok(!fieldById(SETTINGS_FIELDS, id).required, id + ' may be empty');
+    }
+    assert.strictEqual(fieldById(SETTINGS_FIELDS, 'sync-target').kind, 'select');
+    assert.ok(!fieldById(SETTINGS_FIELDS, 'sync-target').values, 'the target is text: "selected" or a column');
+});
+
+test('a sync port outside 1..65535 or empty is refused, 65535 is accepted', () => {
+    const { SETTINGS_FIELDS, parseSettingsField } = settingsHelpers();
+    for (const id of ['sync-port', 'sync-pixera-port', 'sync-osc-port']) {
+        const f = fieldById(SETTINGS_FIELDS, id);
+        assert.strictEqual(parseSettingsField(f, '99999').error, 'out_of_range', id + ' 99999');
+        assert.strictEqual(parseSettingsField(f, '0').error, 'out_of_range', id + ' 0');
+        assert.strictEqual(parseSettingsField(f, '').error, 'empty', id + ' empty');
+        assert.strictEqual(parseSettingsField(f, '80.5').error, 'not_integer', id + ' not whole');
+        assert.deepStrictEqual(parseSettingsField(f, '65535'), { ok: true, value: 65535 }, id + ' 65535');
+    }
+    const duration = fieldById(SETTINGS_FIELDS, 'sync-duration');
+    assert.strictEqual(parseSettingsField(duration, '0').ok, false);
+    assert.strictEqual(parseSettingsField(duration, '360000').ok, false);
+    assert.deepStrictEqual(parseSettingsField(duration, '359999'), { ok: true, value: 359999 });
+    // required texts and text limits
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-http-path'), '  ').error, 'empty');
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-host'), ''), { ok: true, value: '' });
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-http-url'), 'x'.repeat(2049)).error, 'too_long');
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-http-url'), 'x'.repeat(2048)).ok, true);
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-osc-address'), 'x'.repeat(256)).error, 'too_long');
+    // the options of the selects
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-provider'), 'osc').ok, true);
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-provider'), 'midi').error, 'not_an_option');
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-target'), 'selected').ok, true);
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'sync-target'), '12'), { ok: true, value: '12' });
+});
+
+test('the sync fields typed in the form become a patch of the sync keys that changed', () => {
+    const h = settingsHelpers();
+    const baseline = h.settingsBaselineFrom(serverDefaults());
+    const raw = rawFormFor(h, baseline);
+    assert.deepStrictEqual(h.diffSettings(baseline, h.settingsFormValues(baseline, raw, ['syncHost']).values), {}, 'an untouched form has nothing to apply');
+    raw['sync-host'] = ' 192.168.1.10 ';
+    raw['sync-pixera-host'] = '192.168.1.20';
+    let form = h.settingsFormValues(baseline, raw, ['syncHost']);
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), { syncHost: '192.168.1.10' }, 'the Pixera IP is its own key and was not touched');
+    raw['sync-port'] = '99999';
+    form = h.settingsFormValues(baseline, raw, ['syncHost', 'syncPort']);
+    assert.deepStrictEqual(form.errors, [{ id: 'sync-port', key: 'syncPort', error: 'out_of_range' }]);
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), { syncHost: '192.168.1.10' }, 'the other edit of the group stays pending');
+});
+
+test('syncTestPatch carries the provider and the keys of its group only', () => {
+    const { syncTestPatch } = settingsHelpers();
+    const values = {
+        syncProvider: 'none', syncHost: 'r', syncPort: 1, syncTarget: '1',
+        syncPixeraHost: 'p', syncPixeraPort: 2, syncPixeraTimeline: 'T', syncPixeraFraming: 'header',
+        syncHttpUrl: 'u', syncHttpPath: 'x', syncHttpDuration: 3,
+        syncOscPort: 4, syncOscAddress: '/a', syncOscMode: 'seconds', syncDuration: 5,
+        timerX: 50, syncFollow: true,
+    };
+    for (const provider of Object.keys(SYNC_GROUP_KEYS)) {
+        const patch = syncTestPatch('none', Object.assign({}, values, { syncProvider: provider }));
+        assert.deepStrictEqual(Object.keys(patch).sort(), ['syncProvider'].concat(SYNC_GROUP_KEYS[provider]).sort(), provider);
+        assert.strictEqual(patch.syncProvider, provider);
+        for (const key of SYNC_GROUP_KEYS[provider]) assert.strictEqual(patch[key], values[key], provider + ' ' + key);
+    }
+    assert.deepStrictEqual(syncTestPatch('osc', values), { syncProvider: 'none' }, 'none tests nothing but the source');
+    // the provider of the baseline is the fallback when the form does not say
+    assert.strictEqual(syncTestPatch('osc', { syncOscPort: 9 }).syncProvider, 'osc');
+});
+
+test('syncTestPlan stops at the first invalid field of the chosen group only', () => {
+    const { syncTestPlan } = settingsHelpers();
+    const values = { syncProvider: 'resolume', syncHost: '10.0.0.5', syncPort: 8080, syncTarget: '1', syncOscPort: 9001 };
+    const ok = syncTestPlan('none', { values, errors: [] });
+    assert.strictEqual(ok.error, null);
+    assert.deepStrictEqual(ok.patch, { syncProvider: 'resolume', syncHost: '10.0.0.5', syncPort: 8080, syncTarget: '1' });
+    const bad = { id: 'sync-port', key: 'syncPort', error: 'out_of_range' };
+    const blocked = syncTestPlan('none', { values, errors: [bad] });
+    assert.deepStrictEqual(blocked.error, bad);
+    assert.strictEqual(blocked.patch, null);
+    const other = { id: 'sync-osc-port', key: 'syncOscPort', error: 'empty' };
+    assert.strictEqual(syncTestPlan('none', { values, errors: [other] }).error, null, 'a field of another group does not block the test');
+    assert.strictEqual(syncTestPlan('none', { values: { syncProvider: 'none' }, errors: [bad] }).error, null, 'none has no group');
+});
+
+// runs syncTest with the page around it replaced: fake element for the result, a recorded fetch
+function syncTestHarness(form, answer) {
+    const names = ['syncTest', 'syncTestPlan', 'syncTestPatch', 'showSyncTestResult', 'clearSyncTestResult'];
+    const I18N = i18nTable();
+    const el = { textContent: '', style: {}, className: '' };
+    const calls = [];
+    const focused = [];
+    const code = 'var syncTestSeq = 0; var settingsBaseline = { syncProvider: "none" };\n' + names.map(pageFunctionSource).join('\n') +
+        '\nreturn { run: syncTest, clear: clearSyncTestResult };';
+    const api = new Function('document', 'fetchApi', 'pinQuery', 't', 'readSettingsForm', 'settingsFieldById', 'settingsFieldName',
+        'settingsErrorText', 'focusSettingsField', code)(
+        { getElementById: (id) => (id === 'sync-test-result' ? el : { id }) },
+        (url, opts) => { calls.push({ url, opts }); return answer ? answer() : new Promise(() => {}); },
+        () => '?pin=1234',
+        (key) => I18N.en[key],
+        () => form,
+        () => ({ kind: 'number', min: 1, max: 65535 }),
+        () => 'Resolume › Port',
+        () => 'enter a number from 1 to 65535',
+        (target) => focused.push(target.id));
+    return { api, el, calls, focused };
+}
+
+function jsonAnswer(status, body) {
+    return () => Promise.resolve({ ok: status < 400, status, json: () => Promise.resolve(body) });
+}
+
+test('TEST CONNECTION posts the pending values of the chosen group with the PIN', async () => {
+    const form = {
+        values: { syncProvider: 'osc', syncOscPort: 9100, syncOscAddress: '/a', syncOscMode: 'seconds', syncDuration: 30, syncHost: 'x', timerX: 1 },
+        errors: [],
+    };
+    const h = syncTestHarness(form, jsonAnswer(200, { ok: true, detail: 'listening' }));
+    h.api.run();
+    assert.strictEqual(h.calls.length, 1);
+    assert.strictEqual(h.calls[0].url, '/api/sync/test?pin=1234');
+    assert.strictEqual(h.calls[0].opts.method, 'POST');
+    assert.deepStrictEqual(JSON.parse(h.calls[0].opts.body), { syncProvider: 'osc', syncOscPort: 9100, syncOscAddress: '/a', syncOscMode: 'seconds', syncDuration: 30 });
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual(h.el.textContent, '✓ listening');
+});
+
+test('TEST CONNECTION with an invalid field names it and sends nothing', () => {
+    const form = {
+        values: { syncProvider: 'resolume', syncHost: '10.0.0.5', syncPort: 8080, syncTarget: '1' },
+        errors: [{ id: 'sync-port', key: 'syncPort', error: 'out_of_range' }],
+    };
+    const h = syncTestHarness(form);
+    h.api.run();
+    assert.strictEqual(h.calls.length, 0, 'no request');
+    assert.match(h.el.textContent, /Resolume › Port/, 'the name of the field');
+    assert.match(h.el.textContent, /enter a number from 1 to 65535/, 'and the reason');
+    assert.deepStrictEqual(h.focused, ['sync-port'], 'the cursor goes to the field');
+});
+
+test('TEST CONNECTION shows what the server says when it refuses the values', async () => {
+    const form = { values: { syncProvider: 'http', syncHttpUrl: 'u', syncHttpPath: 'p', syncHttpDuration: 5 }, errors: [] };
+    const h = syncTestHarness(form, jsonAnswer(400, { error: 'invalid_settings', details: ['invalid value for syncHttpDuration: out of range'] }));
+    h.api.run();
+    await new Promise((r) => setTimeout(r, 5));
+    assert.match(h.el.textContent, /invalid value for syncHttpDuration: out of range/);
+    assert.strictEqual(h.el.style.color, 'var(--red)');
+});
+
+test('the test result is cleared when a sync field changes, and a late answer is dropped', async () => {
+    const form = { values: { syncProvider: 'resolume', syncHost: 'h', syncPort: 1, syncTarget: '1' }, errors: [] };
+    let release;
+    const h = syncTestHarness(form, () => new Promise((resolve) => { release = resolve; }));
+    h.api.run();
+    assert.strictEqual(h.el.textContent, '...');
+    h.api.clear();
+    assert.strictEqual(h.el.textContent, '', 'cleared');
+    release({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, detail: 'late' }) });
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual(h.el.textContent, '', 'the answer of the old values is not shown');
+    // the page clears it from the one place every change goes through
+    const refresh = functionBody('refreshSettingsPending');
+    assert.match(refresh, /syncFieldsSignature\(\)/, 'refreshSettingsPending notices a change of any sync field');
+    assert.match(functionBody('syncFieldsSignature'), /\^sync/, 'the signature covers the sync fields');
+    assert.match(functionBody('clearSyncTestResult'), /syncTestSeq\+\+/, 'clearing also drops an answer on its way');
+});
+
+test('a field without a label is named by its aria-label', () => {
+    const { settingsFieldName } = pageFunctions('settingsFieldName');
+    const el = (title, label, ariaLabel, id) => ({
+        id,
+        closest: (sel) => (sel === '.setting-group' ? { querySelector: () => ({ textContent: ' ' + title + ' ' }) }
+            : (label ? { querySelector: () => ({ textContent: label }) } : null)),
+        getAttribute: (name) => (name === 'aria-label' ? ariaLabel : null),
+    });
+    assert.strictEqual(settingsFieldName(el('Resolume', null, 'Port', 'sync-port')), 'Resolume › Port');
+    assert.strictEqual(settingsFieldName(el('Active Source', null, 'Active Source', 'sync-provider')), 'Active Source', 'the same text is not said twice');
+    assert.strictEqual(settingsFieldName(el('Display', 'Seconds', null, 'x')), 'Display › Seconds', 'a label wins when there is one');
+    assert.strictEqual(settingsFieldName(el('Display', null, null, 'set-x')), 'Display', 'no label at all: the group');
+    assert.match(html, /querySelectorAll\('\[data-i18n-label\]'\)/, 'applyLanguage translates the names');
 });
