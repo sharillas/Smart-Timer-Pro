@@ -1116,3 +1116,223 @@ test('switching a timer on is never refused', async () => {
     }
     await postSettings({ timerX: originalX });
 });
+
+// --- phase 6: one logo per timer, served as an image, the state carries a version only ---
+
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const PNG_URL = 'data:image/png;base64,' + PNG_B64;
+const JPG_URL = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+
+function uploadLogo(timer, image, query = '') {
+    return api('/api/system/logo/upload' + (timer ? '?timer=' + timer : '') + query, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image }),
+    });
+}
+
+async function clearLogos() {
+    await api('/api/system/logo/clear?timer=main');
+    await api('/api/system/logo/clear?timer=timer2');
+}
+
+test('state carries a logo version per timer and never the image', async () => {
+    await clearLogos();
+    try {
+        let s = (await json('/api/state')).body;
+        assert.deepStrictEqual(s.logo, { main: 0, timer2: 0 });
+        assert.strictEqual('logoData' in s, false);
+
+        assert.strictEqual((await uploadLogo('main', PNG_URL)).status, 200);
+        s = (await json('/api/state')).body;
+        assert.ok(s.logo.main > 0);
+        assert.strictEqual(s.logo.timer2, 0);
+        assert.strictEqual('logoData' in s, false);
+        assert.ok(!JSON.stringify(s).includes(PNG_B64), 'the image must not travel in the state');
+
+        // the upload without ?timer= is the main logo
+        await clearLogos();
+        assert.strictEqual((await uploadLogo(null, PNG_URL)).status, 200);
+        s = (await json('/api/state')).body;
+        assert.ok(s.logo.main > 0);
+        assert.strictEqual(s.logo.timer2, 0);
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('GET /api/logo/main returns the uploaded image with its content type', async () => {
+    await clearLogos();
+    try {
+        assert.strictEqual((await api('/api/logo/main')).status, 404, 'no logo yet');
+        await uploadLogo('main', PNG_URL);
+        let r = await api('/api/logo/main');
+        assert.strictEqual(r.status, 200);
+        assert.match(r.headers.get('content-type'), /^image\/png/);
+        assert.ok(Buffer.from(await r.arrayBuffer()).equals(Buffer.from(PNG_B64, 'base64')));
+        assert.strictEqual((await api('/api/logo/timer2')).status, 404);
+
+        await uploadLogo('timer2', JPG_URL);
+        r = await api('/api/logo/timer2');
+        assert.strictEqual(r.status, 200);
+        assert.match(r.headers.get('content-type'), /^image\/jpeg/);
+        // the main logo is untouched by the second one
+        assert.match((await api('/api/logo/main')).headers.get('content-type'), /^image\/png/);
+        assert.strictEqual((await api('/api/logo/other')).status, 404, 'an unknown timer has no logo');
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('the logo is readable with a PIN set and cannot be changed without it', async () => {
+    await clearLogos();
+    await uploadLogo('main', PNG_URL);
+    await uploadLogo('timer2', PNG_URL);
+    await postSettings({ apiPin: '2468' });
+    try {
+        assert.strictEqual((await api('/api/logo/main')).status, 200);
+        assert.strictEqual((await api('/api/logo/timer2')).status, 200);
+        assert.notStrictEqual((await api('/api/logo/Main/')).status, 401, 'the allowlist compares in lower case');
+        assert.strictEqual((await uploadLogo('main', JPG_URL)).status, 401);
+        assert.strictEqual((await api('/api/system/logo/clear?timer=main')).status, 401);
+        assert.match((await api('/api/logo/main')).headers.get('content-type'), /^image\/png/, 'still the old logo');
+        assert.strictEqual((await uploadLogo('main', JPG_URL, '&pin=2468')).status, 200);
+        assert.match((await api('/api/logo/main')).headers.get('content-type'), /^image\/jpeg/);
+    } finally {
+        await postSettings({ apiPin: '' }, '?pin=2468');
+        await clearLogos();
+    }
+});
+
+test('upload refuses what is not an image data URL, and an unknown timer', async () => {
+    await clearLogos();
+    try {
+        const bad = ['hello', 'data:text/html;base64,PGI+', 'data:image/png,abc', 'http://x/y.png', '', 42, null];
+        for (const image of bad) {
+            assert.strictEqual((await uploadLogo('main', image)).status, 400, JSON.stringify(image));
+        }
+        assert.strictEqual((await api('/api/system/logo/upload?timer=main', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        })).status, 400);
+        assert.strictEqual((await uploadLogo('timer3', PNG_URL)).status, 400);
+        assert.strictEqual((await uploadLogo('', PNG_URL, '?timer=')).status, 400);
+        assert.strictEqual((await api('/api/system/logo/clear?timer=timer3')).status, 400);
+        const s = (await json('/api/state')).body;
+        assert.deepStrictEqual(s.logo, { main: 0, timer2: 0 }, 'nothing was stored');
+        // svg and other image types are accepted
+        assert.strictEqual((await uploadLogo('timer2', 'data:image/svg+xml;base64,PHN2Zy8+')).status, 200);
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('the logo version changes when the logo changes and returns to 0 when cleared', async () => {
+    await clearLogos();
+    try {
+        await uploadLogo('main', PNG_URL);
+        const v1 = (await json('/api/state')).body.logo.main;
+        await uploadLogo('main', PNG_URL);
+        const v2 = (await json('/api/state')).body.logo.main;
+        assert.ok(v1 > 0 && v2 > v1, 'a new upload is a new version');
+        await uploadLogo('timer2', PNG_URL);
+        const s = (await json('/api/state')).body.logo;
+        assert.strictEqual(s.main, v2, 'the other timer does not change this version');
+        assert.ok(s.timer2 > v2);
+
+        assert.strictEqual((await api('/api/system/logo/clear?timer=main')).status, 200);
+        let l = (await json('/api/state')).body.logo;
+        assert.strictEqual(l.main, 0);
+        assert.strictEqual(l.timer2, s.timer2);
+        assert.strictEqual((await api('/api/logo/main')).status, 404);
+        // clear without ?timer= is the main logo
+        await uploadLogo('main', PNG_URL);
+        await api('/api/system/logo/clear');
+        l = (await json('/api/state')).body.logo;
+        assert.strictEqual(l.main, 0);
+        assert.strictEqual(l.timer2, s.timer2);
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('profile export and import carry both logos; an old profile without logo2Data still imports', async () => {
+    await clearLogos();
+    try {
+        await uploadLogo('main', PNG_URL);
+        await uploadLogo('timer2', JPG_URL);
+        const profile = (await json('/api/profile/export')).body;
+        assert.strictEqual(profile.logoData, PNG_URL);
+        assert.strictEqual(profile.logo2Data, JPG_URL);
+
+        await clearLogos();
+        let r = await api('/api/profile/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(profile),
+        });
+        assert.strictEqual(r.status, 200);
+        let l = (await json('/api/state')).body.logo;
+        assert.ok(l.main > 0 && l.timer2 > 0);
+        assert.match((await api('/api/logo/main')).headers.get('content-type'), /^image\/png/);
+        assert.match((await api('/api/logo/timer2')).headers.get('content-type'), /^image\/jpeg/);
+
+        // a profile exported by v3 has logoData only: the main logo is replaced, the second is left alone
+        const old = { ...profile, logoData: JPG_URL };
+        delete old.logo2Data;
+        r = await api('/api/profile/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(old),
+        });
+        assert.strictEqual(r.status, 200);
+        assert.match((await api('/api/logo/main')).headers.get('content-type'), /^image\/jpeg/);
+        assert.strictEqual((await api('/api/logo/timer2')).status, 200);
+
+        // an empty logo2Data clears the second logo, an invalid one is ignored
+        await api('/api/profile/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logo2Data: 'not an image' }),
+        });
+        assert.strictEqual((await api('/api/logo/timer2')).status, 200);
+        await api('/api/profile/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ logo2Data: '' }),
+        });
+        assert.strictEqual((await api('/api/logo/timer2')).status, 404);
+        l = (await json('/api/state')).body.logo;
+        assert.strictEqual(l.timer2, 0);
+        assert.ok(l.main > 0);
+    } finally {
+        await clearLogos();
+    }
+});
+
+test('logo.json written by v3 still loads as the main logo', async () => {
+    const port = PORT + 2;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-logo-v3-'));
+    fs.writeFileSync(path.join(dir, 'logo.json'), JSON.stringify({ image: PNG_URL }));
+    const child = spawn(process.execPath, ['server.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PORT: String(port), STP_DATA_DIR: dir, HOST: '127.0.0.1' },
+        stdio: 'ignore',
+    });
+    try {
+        let up = false;
+        for (let i = 0; i < 40 && !up; i++) {
+            try {
+                await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(500) });
+                up = true;
+            } catch (e) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        assert.ok(up, 'second server did not start');
+        const s = await (await fetch(`http://127.0.0.1:${port}/api/state`)).json();
+        assert.ok(s.logo.main > 0);
+        assert.strictEqual(s.logo.timer2, 0);
+        const img = await fetch(`http://127.0.0.1:${port}/api/logo/main`);
+        assert.strictEqual(img.status, 200);
+        assert.match(img.headers.get('content-type'), /^image\/png/);
+        assert.strictEqual((await fetch(`http://127.0.0.1:${port}/api/logo/timer2`)).status, 404);
+    } finally {
+        child.kill();
+        await new Promise((r) => setTimeout(r, 200));
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

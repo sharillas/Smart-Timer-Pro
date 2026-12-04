@@ -24,6 +24,7 @@ const appVersion = (() => {
 // --- PERSISTENCE ---
 let messagesFile = '';
 let logoFile = '';
+let logo2File = '';
 let settingsFile = '';
 let audioEndFile = '';
 let audioWarningFile = '';
@@ -31,7 +32,13 @@ let audioDangerFile = '';
 let dataDir = __dirname;
 
 let quickMessages = ['Wrap Up Now', 'Q&A Starting', '5 Minutes Left', 'Speak Up'];
-let logoData = '';
+// one logo per timer, kept as data URLs; the state only carries a version number per logo (0 = none)
+// so the image does not travel in every update, and the pages fetch it from /api/logo/:timer
+let logos = { main: '', timer2: '' };
+let logoVersion = { main: 0, timer2: 0 };
+let logoCounter = 0;
+const LOGO_TIMERS = ['main', 'timer2'];
+const IMAGE_DATA_URL = /^data:image\/[a-z0-9.+-]+;base64,/;
 
 let settings = {
     fontFamily: "'Courier New', monospace",
@@ -145,12 +152,39 @@ let audioEnd = '';
 let audioWarning = '';
 let audioDanger = '';
 
+function logoPath(timer) {
+    return timer === 'timer2' ? logo2File : logoFile;
+}
+
+// Keeps the logo of one timer in memory and on disk; an empty image removes it.
+// Every change gets a new version so a page knows when to fetch the image again.
+function setLogo(timer, image) {
+    logos[timer] = image || '';
+    logoVersion[timer] = logos[timer] ? ++logoCounter : 0;
+    const file = logoPath(timer);
+    if (!file) return;
+    if (logos[timer]) fs.writeFileSync(file, JSON.stringify({ image: logos[timer] }));
+    else if (fs.existsSync(file)) fs.unlinkSync(file);
+}
+
+function isImageDataUrl(value) {
+    return typeof value === 'string' && IMAGE_DATA_URL.test(value);
+}
+
+// ?timer= is main when it is absent; anything else than a known timer is refused (null)
+function logoTimerFrom(req) {
+    const t = req.query.timer;
+    if (t === undefined) return 'main';
+    return LOGO_TIMERS.includes(t) ? t : null;
+}
+
 function initPersistence() {
     if (!fs.existsSync(dataDir)) {
         fs.mkdirSync(dataDir, { recursive: true });
     }
     messagesFile = path.join(dataDir, 'messages.json');
     logoFile = path.join(dataDir, 'logo.json');
+    logo2File = path.join(dataDir, 'logo2.json');
     settingsFile = path.join(dataDir, 'settings.json');
     audioEndFile = path.join(dataDir, 'audio_end.json');
     audioWarningFile = path.join(dataDir, 'audio_warning.json');
@@ -166,14 +200,17 @@ function initPersistence() {
         }
     } catch (e) { console.error('Could not load messages.json', e); }
 
-    // Logo
-    try {
-        if (fs.existsSync(logoFile)) {
-            const parsed = JSON.parse(fs.readFileSync(logoFile, 'utf8'));
-            if (parsed && parsed.image) logoData = parsed.image;
-        }
-    } catch (e) { console.error('Could not load logo.json', e); }
-    state.logoData = logoData;
+    // Logos (logo.json is the main logo, as it was in v3)
+    LOGO_TIMERS.forEach((t) => {
+        try {
+            const file = logoPath(t);
+            if (fs.existsSync(file)) {
+                const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+                if (parsed && typeof parsed.image === 'string' && parsed.image) logos[t] = parsed.image;
+            }
+        } catch (e) { console.error('Could not load ' + path.basename(logoPath(t)), e); }
+        logoVersion[t] = logos[t] ? ++logoCounter : 0;
+    });
 
     // Settings
     try {
@@ -258,7 +295,7 @@ let state = {
     message: '',
     showMessage: false,
     mode: 'countdown',
-    logoData: logoData,
+    logo: logoVersion,
     alertLevel: 'normal',
     activeTime: 600,
     version: appVersion,
@@ -726,7 +763,11 @@ const READ_ONLY_API = [
     '/log/export',
     '/profile/export',
     '/network',
-    '/settings'
+    '/settings',
+    // the logos are shown with <img>, which cannot send a PIN; only the GET that returns the
+    // image is open, uploading and clearing stay protected
+    '/logo/main',
+    '/logo/timer2'
 ];
 
 app.use('/api', (req, res, next) => {
@@ -1276,25 +1317,34 @@ app.get('/api/message/hide', (req, res) => {
 });
 
 app.post('/api/system/logo/upload', (req, res) => {
-    if (req.body && req.body.image) {
-        state.logoData = req.body.image;
-        logoData = state.logoData;
-        fs.writeFileSync(logoFile, JSON.stringify({ image: state.logoData }));
-        broadcast();
-        res.send('Logo Uploaded');
-    } else {
-        res.status(400).send('No Image Data Received');
-    }
+    const timer = logoTimerFrom(req);
+    if (!timer) return res.status(400).send('Unknown timer');
+    const image = req.body && req.body.image;
+    if (!isImageDataUrl(image)) return res.status(400).send('Image must be a data:image/...;base64 URL');
+    setLogo(timer, image);
+    broadcast();
+    res.send('Logo Uploaded');
 });
 
 app.get('/api/system/logo/clear', (req, res) => {
-    state.logoData = '';
-    logoData = '';
-    if (fs.existsSync(logoFile)) {
-        fs.unlinkSync(logoFile);
-    }
+    const timer = logoTimerFrom(req);
+    if (!timer) return res.status(400).send('Unknown timer');
+    setLogo(timer, '');
     broadcast();
     res.send('Logo Cleared');
+});
+
+// The logo as an image, so a page can use it as <img src>. It has no PIN (an <img> cannot send
+// one), see READ_ONLY_API.
+app.get('/api/logo/:timer', (req, res) => {
+    const timer = req.params.timer;
+    const image = LOGO_TIMERS.includes(timer) ? logos[timer] : '';
+    const m = /^data:(image\/[a-z0-9.+-]+);base64,(.*)$/s.exec(image);
+    if (!m) return res.status(404).send('No logo');
+    // the logo is only ever shown as an image: an SVG opened directly must not run anything
+    res.set('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    res.set('X-Content-Type-Options', 'nosniff');
+    res.type(m[1]).send(Buffer.from(m[2], 'base64'));
 });
 
 app.get('/api/messages', (req, res) => res.json(quickMessages));
@@ -1464,7 +1514,8 @@ app.get('/api/profile/export', (req, res) => {
         exportedAt: new Date().toISOString(),
         settings: publicSettings(),
         quickMessages,
-        logoData
+        logoData: logos.main,
+        logo2Data: logos.timer2
     });
 });
 
@@ -1477,15 +1528,14 @@ app.post('/api/profile/import', (req, res) => {
         io.emit('messagesUpdate', quickMessages);
     }
 
-    if (req.body.logoData !== undefined) {
-        logoData = req.body.logoData || '';
-        state.logoData = logoData;
-        if (logoData) {
-            fs.writeFileSync(logoFile, JSON.stringify({ image: logoData }));
-        } else if (fs.existsSync(logoFile)) {
-            fs.unlinkSync(logoFile);
-        }
-    }
+    // a profile from v3 has no logo2Data: then the second logo stays as it is.
+    // An empty value clears the logo, a value that is not an image is ignored.
+    [['main', 'logoData'], ['timer2', 'logo2Data']].forEach(([timer, key]) => {
+        const value = req.body[key];
+        if (value === undefined) return;
+        if (!value) setLogo(timer, '');
+        else if (isImageDataUrl(value)) setLogo(timer, value);
+    });
 
     if (req.body.settings && typeof req.body.settings === 'object') {
         // a profile from an older version may carry keys that no longer exist or values that are
