@@ -261,17 +261,30 @@ test('outputs.js does not require electron', () => {
     assert.ok(!/require\(\s*['"]electron['"]\s*\)/.test(src));
 });
 
-test('a transparent background belongs to the main timer only: timer2 and sync keep a frame and an opaque background', () => {
-    for (const key of ['timer2', 'sync']) {
+test('a transparent background is allowed for the main and second timers, never for the sync timer', () => {
+    for (const key of ['main', 'timer2']) {
         const w = outputs.windowOutputOptions(key, 'window', { displays: TWO, settings: {}, transparent: true });
-        assert.notStrictEqual(w.frame, false, key + ' Window keeps its frame, so it can be moved');
-        assert.ok(!w.transparent, key + ' Window is not transparent');
-        assert.strictEqual(w.backgroundColor, '#000000');
+        assert.strictEqual(w.transparent, true, key + ' Window is transparent');
+        assert.strictEqual(w.frame, false, key + ' Window is frameless');
+        assert.strictEqual(w.backgroundColor, '#00000000');
         const d = outputs.windowOutputOptions(key, 'display', { displays: TWO, settings: {}, transparent: true });
-        assert.ok(!d.transparent, key + ' Display is not transparent');
-        assert.strictEqual(d.backgroundColor, '#000000');
+        assert.strictEqual(d.transparent, true, key + ' Display is transparent');
+        assert.strictEqual(d.backgroundColor, '#00000000');
     }
-    const m = outputs.windowOutputOptions('main', 'window', { displays: TWO, settings: {}, transparent: true });
-    assert.strictEqual(m.transparent, true);
-    assert.strictEqual(m.frame, false);
+    const w = outputs.windowOutputOptions('sync', 'window', { displays: TWO, settings: {}, transparent: true });
+    assert.notStrictEqual(w.frame, false, 'sync Window keeps its frame, so it can be moved');
+    assert.ok(!w.transparent, 'sync Window is not transparent');
+    assert.strictEqual(w.backgroundColor, '#000000');
+    const d = outputs.windowOutputOptions('sync', 'display', { displays: TWO, settings: {}, transparent: true });
+    assert.ok(!d.transparent, 'sync Display is not transparent');
+    assert.strictEqual(d.backgroundColor, '#000000');
+});
+
+test('every timer has a bgModeKey, null for sync', () => {
+    assert.strictEqual(outputs.TIMERS.main.bgModeKey, 'bgMode');
+    assert.strictEqual(outputs.TIMERS.timer2.bgModeKey, 'timer2BgMode');
+    assert.strictEqual(outputs.TIMERS.sync.bgModeKey, null);
+    assert.strictEqual(outputs.TIMERS.main.transparent, true);
+    assert.strictEqual(outputs.TIMERS.timer2.transparent, true);
+    assert.strictEqual(outputs.TIMERS.sync.transparent, false);
 });

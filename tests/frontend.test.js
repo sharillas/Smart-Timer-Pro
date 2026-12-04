@@ -31,3 +31,21 @@ test('main.js and companion module parse', () => {
         assert.doesNotThrow(() => new Function(fs.readFileSync(path.join(root, f), 'utf8')), f + ' must parse');
     }
 });
+
+function presenterHtml() {
+    return fs.readFileSync(path.join(publicDir, 'presenter.html'), 'utf8').replace(/\r\n/g, '\n');
+}
+
+test('presenter.html draws both timers from timer-view.js and has no separate second-timer stage', () => {
+    const html = presenterHtml();
+    assert.ok(html.includes('/js/timer-view.js'), 'loads timer-view.js');
+    assert.ok(html.includes('timerView('), 'calls timerView(');
+    assert.ok(!html.includes('buildTimer2Stage'), 'no separate second-timer stage');
+    assert.ok(!html.includes('s.logoData'), 'does not read logoData from the state');
+    assert.ok(!html.includes('SECOND TIMER'), 'no hard-coded second timer caption');
+});
+
+test('presenter.html only reassigns the logo when its URL changes', () => {
+    const html = presenterHtml();
+    assert.match(html, /if\s*\(\s*img\.getAttribute\('src'\)\s*!==\s*url\s*\)\s*img\.src\s*=\s*url/);
+});

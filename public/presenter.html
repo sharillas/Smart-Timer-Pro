@@ -6,6 +6,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
     <script src="/socket.io/socket.io.js"></script>
+    <script src="/js/timer-view.js"></script>
     <style>
         @font-face {
             font-family: 'Orbitron';
@@ -182,11 +183,13 @@
         var socket = io();
         var stage = document.getElementById('stage');
         var currentSettings = {};
-        var currentState = null;
+        var rawState = null;      // the state exactly as the server sent it
+        var currentState = null;  // the normalized view of the timer this page draws
         var audioElements = {};
         var builtMode = null;
         var syncView = window.location.search.indexOf('view=sync') >= 0;
         var timer2View = window.location.search.indexOf('view=timer2') >= 0;
+        var which = timer2View ? 'timer2' : 'main';
 
         function getTimerEl() { return document.getElementById('timer'); }
         function getMsgEl() { return document.getElementById('msg'); }
@@ -453,8 +456,8 @@
             if (s.mode === 'logo') {
                 var img = document.getElementById('logo-img');
                 if (img) {
-                    if (s.logoData) img.src = s.logoData;
-                    else img.src = '/images/testpattern.png';
+                    var url = s.logoUrl || '/images/testpattern.png';
+                    if (img.getAttribute('src') !== url) img.src = url;
                     img.style.objectFit = (s.settings && s.settings.logoFit) || 'contain';
                 }
                 updateIndicator(s);
@@ -561,89 +564,16 @@
             });
         }
 
-        socket.on('stateUpdate', function(s) {
-            if (syncView) {
-                buildSyncStage(s);
-            } else if (timer2View) {
-                buildTimer2Stage(s);
-            } else {
-                buildStage(s);
-            }
-        });
-
-        // --- SECOND TIMER VIEW (independent second display output) ---
-        function buildTimer2Stage(s) {
-            currentState = s;
-            currentSettings = s.settings || {};
-            applyTransparency({ bgMode: 'color', bgColor: currentSettings.timer2BgColor || '#000000' });
-
-            if (builtMode !== 'timer2') {
-                stage.innerHTML = '';
-                var stack = document.createElement('div');
-                stack.className = 'stack';
-                stack.id = 'stack';
-                stage.appendChild(stack);
-
-                var cap = document.createElement('div');
-                cap.className = 'caption';
-                cap.id = 'caption';
-                stack.appendChild(cap);
-
-                var timerDiv = document.createElement('div');
-                timerDiv.className = 'timer';
-                timerDiv.id = 'timer';
-                stack.appendChild(timerDiv);
-
-                builtMode = 'timer2';
-            }
-
-            var t2 = s.timer2 || {};
-            var cfg = s.settings || {};
-
-            var stack = document.getElementById('stack');
-            if (stack) {
-                stack.style.left = (cfg.timer2X !== undefined ? cfg.timer2X : 50) + '%';
-                stack.style.top = (cfg.timer2Y !== undefined ? cfg.timer2Y : 50) + '%';
-                stack.style.gap = 'min(1.5vw, 3vh)';
-            }
-
-            var t2size = cfg.timer2Size !== undefined ? cfg.timer2Size : 22;
-            var el = getTimerEl();
-            if (el) {
-                var val;
-                if (t2.mode === 'countup') val = t2.countupTime || 0;
-                else if (t2.mode === 'timeofday') val = null;
-                else val = t2.timeLeft || 0;
-
-                if (val === null) {
-                    el.textContent = formatTimeOfDay();
-                } else {
-                    el.textContent = formatTime(val, {
-                        showHours: cfg.timer2ShowHours !== false,
-                        showSeconds: cfg.timer2ShowSeconds !== false
-                    });
-                }
-                el.style.fontFamily = cfg.fontFamily || "'Courier New', monospace";
-                el.style.fontSize = 'min(' + t2size + 'vw, ' + (t2size * 1.7) + 'vh)';
-                var color = cfg.timer2ColorNormal || '#10b981';
-                if (t2.mode === 'countdown') {
-                    if (t2.alertLevel === 'expired') color = cfg.timer2ColorExpired || '#ef4444';
-                    else if (t2.alertLevel === 'danger') color = cfg.timer2ColorDanger || '#f97316';
-                    else if (t2.alertLevel === 'warning') color = cfg.timer2ColorWarning || '#f59e0b';
-                }
-                el.style.color = color;
-            }
-
-            var cap = document.getElementById('caption');
-            if (cap) {
-                cap.style.fontFamily = captionFont(cfg);
-                cap.style.fontSize = 'min(' + (t2size * 0.3) + 'vw, ' + (t2size * 0.5) + 'vh)';
-                cap.style.color = '#9ca3af';
-                if (t2.mode === 'countup') cap.textContent = 'SECOND TIMER \u00B7 COUNT-UP';
-                else if (t2.mode === 'timeofday') cap.textContent = 'SECOND TIMER \u00B7 TIME OF DAY';
-                else cap.textContent = 'SECOND TIMER';
-            }
+        function render() {
+            if (!rawState) return;
+            if (syncView) buildSyncStage(rawState);
+            else buildStage(TimerView.timerView(rawState, which));
         }
+
+        socket.on('stateUpdate', function(s) {
+            rawState = s;
+            render();
+        });
 
         // HH:MM:SS:MS (2-digit hours/minutes/seconds + 2-digit hundredths of
         // a second) for the external sync timer.
@@ -726,15 +656,9 @@
 
         socket.on('settingsUpdate', function(s) {
             currentSettings = s;
-            if (currentState) {
-                currentState.settings = s;
-                if (syncView) {
-                    buildSyncStage(currentState);
-                } else if (timer2View) {
-                    buildTimer2Stage(currentState);
-                } else {
-                    buildStage(currentState);
-                }
+            if (rawState) {
+                rawState.settings = s;
+                render();
             }
         });
 
@@ -780,9 +704,7 @@
         setInterval(function() {
             var el = getTimerEl();
             if (el && !syncView) {
-                if (!timer2View && currentState && currentState.mode === 'timeofday') {
-                    el.textContent = formatTimeOfDay();
-                } else if (timer2View && currentState && currentState.timer2 && currentState.timer2.mode === 'timeofday') {
+                if (currentState && currentState.mode === 'timeofday') {
                     el.textContent = formatTimeOfDay();
                 }
             }

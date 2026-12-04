@@ -207,7 +207,7 @@ function openOutput(timerKey, kind) {
     const opts = outputLib.windowOutputOptions(timerKey, kind, {
         displays: displays,
         settings: settings,
-        transparent: settings.bgMode === 'transparent'
+        transparent: !!timer.bgModeKey && settings[timer.bgModeKey] === 'transparent'
     });
     if (!opts) return { ok: false, reason: 'no_display' };
     opts.icon = path.join(__dirname, 'assets', 'icon.png');
