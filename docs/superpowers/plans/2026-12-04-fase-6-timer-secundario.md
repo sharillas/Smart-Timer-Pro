@@ -54,7 +54,7 @@
   `timer2FontFamily` (`"'Courier New', monospace"`, `NAME`), `timer2CaptionFont` (`"'Anton', sans-serif"`, `NAME`),
   `timer2BgMode` (`'color'`, enum `color|transparent`), `timer2LogoFit` (`'contain'`, enum `contain|cover|fill`),
   `timer2StatusIndicator` (`'none'`, enum `none|bar|semaforo`),
-  `timer2BarX` 10, `timer2BarY` 88 (PERCENT), `timer2BarWidth` 80 (5–100), `timer2BarHeight` 14 (4–60),
+  `timer2BarX` 50 (the bar is centred on X: v3.0.1 main default 10 with width 80 draws it off-screen to the left), `timer2BarY` 88 (PERCENT), `timer2BarWidth` 80 (5–100), `timer2BarHeight` 14 (4–60),
   `timer2SemaforoX` 50, `timer2SemaforoY` 88 (PERCENT), `timer2SemaforoSize` 46 (20–120),
   `timer2ShowClock` false, `timer2ClockX` 96, `timer2ClockY` 4 (PERCENT).
   Later tasks rely on these exact names. A request that sets a `*Enabled` key to `false` while that timer runs answers `400 { error: 'timer_busy', timer: 'main' | 'timer2' | 'sync' }`.

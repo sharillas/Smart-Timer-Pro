@@ -186,7 +186,7 @@ const PHASE6_DEFAULTS = {
     timer2BgMode: 'color',
     timer2LogoFit: 'contain',
     timer2StatusIndicator: 'none',
-    timer2BarX: 10,
+    timer2BarX: 50,
     timer2BarY: 88,
     timer2BarWidth: 80,
     timer2BarHeight: 14,
