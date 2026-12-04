@@ -893,36 +893,74 @@ test('profile import of a v3.0.1 Resolume or null syncHost leaves the Pixera IP 
 
 // --- phase 5: PIN by default, internal settings save, network addresses ---
 
-// the routes that stay open when a PIN is set (everything else under /api asks for it)
+// The routes that stay open when a PIN is set (everything else under /api asks for it). This is
+// the reviewed list: adding a route to READ_ONLY_API in server.js means adding it here too, and
+// the audit below fails when the two differ.
 const READ_ONLY_ROUTES = [
-    '/api/state', '/api/sync/state', '/api/messages', '/api/presets', '/api/presets/default',
-    '/api/agenda', '/api/audio', '/api/companion', '/api/log', '/api/log/export',
-    '/api/profile/export', '/api/network', '/api/messages/full',
+    '/api/state', '/api/sync/state', '/api/messages', '/api/messages/full', '/api/presets',
+    '/api/presets/default', '/api/agenda', '/api/audio', '/api/companion', '/api/log',
+    '/api/log/export', '/api/profile/export', '/api/network', '/api/settings',
+    '/api/logo/main', '/api/logo/timer2',
 ];
 
+function serverSource() {
+    return fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+}
+
+// every app.get/post/put/delete/patch('/api/...') in server.js; a route written in another form
+// (template string, variable, router) would escape this audit, so those are counted and refused
 function declaredApiRoutes() {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+    const src = serverSource();
     const routes = [];
-    const re = /app\.(get|post)\('(\/api\/[^']+)'/g;
+    const re = /app\.(get|post|put|delete|patch)\('(\/api\/[^']+)'/g;
     let m;
     while ((m = re.exec(src))) routes.push({ method: m[1].toUpperCase(), path: m[2] });
+    const anyCall = (src.match(/\bapp\.(get|post|put|delete|patch|all)\(/g) || []).length;
+    const routerCall = (src.match(/express\.Router\(|app\.route\(/g) || []).length;
+    assert.strictEqual(anyCall, routes.length, 'every route is registered as app.<method>(\'/api/...\'): the audit reads them that way');
+    assert.strictEqual(routerCall, 0, 'no router: the audit reads app.<method>(...) only');
     return routes;
 }
 
-function isReadOnlyRoute(r) {
-    return (r.method === 'GET' && READ_ONLY_ROUTES.includes(r.path)) || (r.method === 'GET' && r.path === '/api/settings');
+// the READ_ONLY_API array of server.js, as the middleware uses it (paths are relative to /api)
+function serverReadOnlyApi() {
+    const m = /const READ_ONLY_API = \[([^\]]*)\]/.exec(serverSource());
+    assert.ok(m, 'READ_ONLY_API is declared in server.js');
+    return [...m[1].replace(/\/\/.*$/gm, '').matchAll(/'(\/[^']*)'/g)].map((x) => '/api' + x[1]);
+}
+
+// a route with :param needs concrete values to be called; a new parameter has to be added here
+const PARAM_VALUES = { timer: ['main', 'timer2'] };
+
+function concretePaths(routePath) {
+    let out = [routePath];
+    for (const name of (routePath.match(/:[A-Za-z_]+/g) || [])) {
+        const values = PARAM_VALUES[name.slice(1)];
+        assert.ok(values, 'give ' + name + ' concrete values in PARAM_VALUES to audit ' + routePath);
+        out = out.flatMap((p) => values.map((v) => p.replace(name, v)));
+    }
+    return out;
 }
 
 function callRoute(method, urlPath) {
-    return api(urlPath, method === 'POST'
-        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
-        : { method: 'GET' });
+    return api(urlPath, method === 'POST' || method === 'PUT' || method === 'PATCH'
+        ? { method, headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        : { method });
 }
 
-test('with a PIN set, every declared API route asks for it unless it is read-only', async () => {
+test('the open (read-only) set in server.js is the reviewed one, and each entry is a GET route', () => {
+    const open = serverReadOnlyApi();
+    assert.deepStrictEqual([...open].sort(), [...READ_ONLY_ROUTES].sort(),
+        'READ_ONLY_API in server.js and READ_ONLY_ROUTES in this test must list the same routes');
+    const routes = declaredApiRoutes().flatMap((r) => concretePaths(r.path).map((p) => r.method + ' ' + p));
+    open.forEach((p) => assert.ok(routes.includes('GET ' + p), p + ' is in READ_ONLY_API but no GET route answers it'));
+});
+
+test('every /api route is either in READ_ONLY_API (GET) or answers 401 without the PIN', async () => {
     const routes = declaredApiRoutes();
     assert.ok(routes.length > 50, 'expected to find the API routes in server.js, got ' + routes.length);
-    assert.ok(routes.some((r) => r.path === '/api/network'), 'the network route is declared');
+    ['/api/network', '/api/messages/full', '/api/logo/:timer', '/api/timer2/mode', '/api/system/logo/upload']
+        .forEach((p) => assert.ok(routes.some((r) => r.path === p), p + ' is declared'));
 
     let r = await postSettings({ apiPin: '9876' });
     assert.strictEqual(r.status, 200);
@@ -933,19 +971,30 @@ test('with a PIN set, every declared API route asks for it unless it is read-onl
             (p) => p.toUpperCase(),
             (p) => p.replace(/\/[a-z]/g, (c) => c.toUpperCase()) + '/',
         ];
+        const open = [];
         for (const route of routes) {
-            for (const variant of variants) {
-                const url = variant(route.path);
-                const res = await callRoute(route.method, url);
-                if (isReadOnlyRoute(route)) {
-                    assert.notStrictEqual(res.status, 401, route.method + ' ' + url + ' is read-only and must stay open');
-                } else {
-                    assert.strictEqual(res.status, 401, route.method + ' ' + url + ' must ask for the PIN');
+            for (const concrete of concretePaths(route.path)) {
+                const isOpen = route.method === 'GET' && serverReadOnlyApi().includes(concrete);
+                for (const variant of variants) {
+                    const url = variant(concrete);
+                    const res = await callRoute(route.method, url);
+                    if (isOpen) {
+                        assert.notStrictEqual(res.status, 401, route.method + ' ' + url + ' is read-only and must stay open');
+                    } else {
+                        assert.strictEqual(res.status, 401, route.method + ' ' + url + ' must ask for the PIN');
+                    }
+                }
+                if (isOpen) {
+                    open.push(concrete);
+                    // open for GET/HEAD only: the same path with another method asks for the PIN
+                    assert.strictEqual((await callRoute('POST', concrete)).status, 401, 'POST ' + concrete + ' must ask for the PIN');
                 }
             }
         }
+        assert.deepStrictEqual(open.sort(), [...READ_ONLY_ROUTES].sort(), 'every open route was exercised');
         // a path nobody declared is not open by accident
         assert.strictEqual((await api('/api/not-a-route')).status, 401);
+        assert.strictEqual((await api('/api/logo/other')).status, 401, 'only the two real logos are open, not any value of :timer');
     } finally {
         r = await postSettings({ apiPin: '' }, '?pin=9876');
         assert.strictEqual(r.status, 200);
@@ -957,9 +1006,11 @@ test('the read-only routes still work with a PIN set, and a PIN opens the rest',
     await postSettings({ apiPin: '9876' });
     try {
         for (const p of READ_ONLY_ROUTES) {
-            assert.strictEqual((await api(p)).status, 200, p + ' answers without a PIN');
+            const status = (await api(p)).status;
+            // a logo answers 404 while there is none; the logo tests check the image itself
+            if (p.startsWith('/api/logo/')) assert.notStrictEqual(status, 401, p + ' answers without a PIN');
+            else assert.strictEqual(status, 200, p + ' answers without a PIN');
         }
-        assert.strictEqual((await api('/api/settings')).status, 200);
         assert.strictEqual((await api('/api/reset?sec=5')).status, 401);
         assert.strictEqual((await api('/api/reset?sec=5&pin=9876')).status, 200);
         const viaHeader = await api('/api/reset?sec=6', { headers: { 'x-pin': '9876' } });
