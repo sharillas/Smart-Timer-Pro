@@ -12,9 +12,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     closePresenter: () => ipcRenderer.invoke('close-output', 'main'),
     closeTimer2Presenter: () => ipcRenderer.invoke('close-output', 'timer2'),
     closeSyncPresenter: () => ipcRenderer.invoke('close-output', 'sync'),
-    // Kept until Task 3 rewrites the operator page: index.html registers these when it loads
-    onSyncPresenterStatus: () => {},
-    onTimer2PresenterStatus: () => {},
     getDisplays: () => ipcRenderer.invoke('get-displays'),
     checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
     getAppInfo: () => ipcRenderer.invoke('get-app-info'),

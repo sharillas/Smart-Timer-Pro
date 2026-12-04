@@ -10,7 +10,11 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'),
 const V301_IDS = require('./fixtures/ids-v3.0.1.json');
 
 // ids of v3.0.1 that the new operator window drops on purpose
-const REMOVED_IDS = ['divider-grid'];
+const REMOVED_IDS = [
+    'divider-grid',
+    // phase 5: the output row of every strip (Display, Window, Web Timer) replaces the old buttons and selects
+    'btn-presenter', 'btn-timer2-presenter', 'btn-sync-presenter', 'display-menu', 'timer2-display', 'sync-display',
+];
 
 // names that can be called from an inline handler without being a function of the page script
 const NOT_PAGE_FUNCTIONS = ['if', 'confirm'];
@@ -130,15 +134,14 @@ const STRIP_CONTENT = {
             'btn-start', 'btn-pause',
             'mode-countdown', 'mode-countup', 'mode-timeofday', 'mode-logo', 'mode-agenda',
             'btn-bar', 'btn-semaforo', 'btn-clock', 'btn-flash',
-            'btn-presenter', 'display-menu',
         ],
-        calls: ["api('reset')", 'addTime(60)', 'addTime(-60)', 'toggleDisplayMenu(event)', "window.open('/remote.html', '_blank')"],
+        calls: ["api('reset')", 'addTime(60)', 'addTime(-60)'],
     },
     'strip-timer2': {
         ids: [
             'timer2-time', 'timer2-status', 'strip-timer2-badge', 'strip-timer2-progress',
             'timer2-mode-countdown', 'timer2-mode-countup', 'timer2-mode-timeofday',
-            'timer2-input', 'timer2-display', 'btn-timer2-presenter',
+            'timer2-input',
         ],
         calls: [
             'timer2Set()', "timer2Cmd('start')", "timer2Cmd('pause')", "timer2Cmd('reset')",
@@ -148,7 +151,7 @@ const STRIP_CONTENT = {
     'strip-sync': {
         ids: [
             'sync-time', 'sync-status', 'strip-sync-progress',
-            'btn-sync-follow', 'sync-display', 'btn-sync-presenter',
+            'btn-sync-follow',
         ],
         // the connection fields and TEST CONNECTION moved to the sync section of the settings column
         calls: ["syncCmd('now')", 'openSyncGuide()'],
@@ -491,7 +494,7 @@ test('sync form fields are written by the settings form only', () => {
     const populate = functionBody('populateSyncSettings');
     assert.ok(!/sync-(provider|host|port|target|pixera|http|osc|duration)/.test(populate), 'populateSyncSettings no longer writes the config fields');
     assert.match(populate, /updateSyncFollowButton/, 'FOLLOW still follows the server');
-    assert.match(populate, /populateSyncDisplays\(\)/, 'the display selects still follow the server');
+    assert.doesNotMatch(populate, /Display/, 'the sync display select is gone: the strip has the Output row (phase 5)');
     assert.ok(!/function populateSyncTargets/.test(html), 'the targets are not rebuilt from the applied settings');
     // the select has its options once, so writeSettingsForm can set its value
     const sync = sectionMarkup('sync');
@@ -1464,4 +1467,384 @@ test('syncCmd hands the query string to api() as the parameter, so the PIN is ad
     assert.deepStrictEqual(calls[0], ['sync/follow', '?value=1']);
     assert.strictEqual(calls[1][0], 'sync/now');
     assert.ok(!calls[1][1], 'no parameter for a command without a query');
+});
+
+// --- phase 5, task 3: the Output row of every strip (Display, Window, Web Timer) ---
+
+const OUTPUT_TIMERS = ['main', 'timer2', 'sync'];
+const OUTPUT_VIEWS = { main: '', timer2: '?view=timer2', sync: '?view=sync' };
+const OUTPUT_DISPLAY_KEYS = { main: 'presenterDisplayId', timer2: 'presenter2DisplayId', sync: 'presenterSyncDisplayId' };
+const OUTPUT_FUNCTIONS = [
+    'outputRowView', 'normalizeOutputStatus', 'webTimerPath', 'webTimerLink', 'outputMenuChoice', 'displayLabel',
+    'toggleOutput', 'openWebTimerOutput', 'copyWebLink', 'selectOutputDisplay', 'refreshOutputs',
+    'refreshOutputDisplays', 'renderOutputButton', 'renderOutputs', 'buildOutputMenu', 'toggleOutputMenu', 'closeOutputMenus', 'initOutputs',
+];
+
+// a one-line top-level "var NAME = ...;" of the page script
+function pageVarLine(name) {
+    const m = inlineScript().match(new RegExp('\\n        (var ' + name + ' = [^\\n]*;)'));
+    assert.ok(m, 'expected a one-line top-level var ' + name + ' in the script');
+    return m[1];
+}
+
+function noMonitors() { return { main: { display: false, window: false }, timer2: { display: false, window: false }, sync: { display: false, window: false } }; }
+
+test('outputRowView: outside Electron only the Web Timer is shown', () => {
+    const I18N = i18nTable();
+    const { outputRowView } = new Function('t', pageFunctionSource('outputRowView') + '\nreturn { outputRowView };')((k) => I18N.en[k]);
+    const v = outputRowView({ display: false, window: false }, false, 0);
+    assert.strictEqual(v.display.visible, false);
+    assert.strictEqual(v.window.visible, false);
+    assert.strictEqual(v.webTimer.visible, true);
+    // a missing status does not throw
+    assert.strictEqual(outputRowView(undefined, false, 0).webTimer.visible, true);
+});
+
+test('outputRowView: no external monitor, all closed, Display open, Window open (EN and PT)', () => {
+    const I18N = i18nTable();
+    const make = (lang) => new Function('t', pageFunctionSource('outputRowView') + '\nreturn outputRowView;')((k) => I18N[lang][k]);
+    const view = make('en');
+
+    // Electron without an external monitor: Display disabled with the reason, Window free
+    const lone = view({ display: false, window: false }, true, 0);
+    assert.deepStrictEqual([lone.display.visible, lone.display.active, lone.display.disabled], [true, false, true]);
+    assert.strictEqual(lone.display.hint, I18N.en.out_hint_no_display);
+    assert.match(lone.display.hint, /external monitor/i, 'the hint says why');
+    assert.deepStrictEqual([lone.window.visible, lone.window.active, lone.window.disabled, lone.window.hint], [true, false, false, '']);
+
+    // external monitor, everything closed: both can be opened
+    const idle = view({ display: false, window: false }, true, 1);
+    assert.deepStrictEqual([idle.display.disabled, idle.display.active, idle.display.hint], [false, false, '']);
+    assert.deepStrictEqual([idle.window.disabled, idle.window.active, idle.window.hint], [false, false, '']);
+    assert.strictEqual(idle.display.label, 'OPEN DISPLAY');
+    assert.strictEqual(idle.window.label, 'OPEN WINDOW');
+
+    // Display open: it shows CLOSE and stays usable; the Window cannot open and says why
+    const dOpen = view({ display: true, window: false }, true, 1);
+    assert.deepStrictEqual([dOpen.display.active, dOpen.display.disabled, dOpen.display.label], [true, false, 'CLOSE DISPLAY']);
+    assert.deepStrictEqual([dOpen.window.active, dOpen.window.disabled], [false, true]);
+    assert.strictEqual(dOpen.window.hint, I18N.en.out_hint_display_open);
+    assert.match(dOpen.window.hint, /display/i);
+
+    // Window open: the other way round
+    const wOpen = view({ display: false, window: true }, true, 1);
+    assert.deepStrictEqual([wOpen.window.active, wOpen.window.disabled, wOpen.window.label], [true, false, 'CLOSE WINDOW']);
+    assert.deepStrictEqual([wOpen.display.active, wOpen.display.disabled], [false, true]);
+    assert.strictEqual(wOpen.display.hint, I18N.en.out_hint_window_open);
+
+    // a Display that is open while its monitor is gone can still be closed
+    const gone = view({ display: true, window: false }, true, 0);
+    assert.deepStrictEqual([gone.display.active, gone.display.disabled], [true, false]);
+
+    // Portuguese: ABRIR / FECHAR
+    const pt = make('pt');
+    assert.strictEqual(pt({ display: false, window: false }, true, 1).display.label, 'ABRIR ECRÃ');
+    assert.strictEqual(pt({ display: true, window: false }, true, 1).display.label, 'FECHAR ECRÃ');
+    assert.strictEqual(pt({ display: false, window: false }, true, 1).window.label, 'ABRIR JANELA');
+    assert.strictEqual(pt({ display: false, window: true }, true, 1).window.label, 'FECHAR JANELA');
+    assert.strictEqual(pt({ display: false, window: false }, true, 0).display.hint, I18N.pt.out_hint_no_display);
+});
+
+test('the output texts exist in EN and PT', () => {
+    const I18N = i18nTable();
+    const keys = ['out_open_display', 'out_close_display', 'out_open_window', 'out_close_window', 'out_web_timer',
+        'out_hint_no_display', 'out_hint_window_open', 'out_hint_display_open', 'out_choose_monitor', 'out_no_monitors',
+        'out_web_menu', 'out_copy_link', 'out_copied', 'out_copy_failed'];
+    const missing = [];
+    for (const key of keys) for (const lang of ['en', 'pt']) if (typeof I18N[lang][key] !== 'string' || !I18N[lang][key]) missing.push(lang + '.' + key);
+    assert.deepStrictEqual(missing, []);
+    assert.strictEqual(I18N.en.out_open_display, 'OPEN DISPLAY');
+    assert.strictEqual(I18N.pt.out_close_display, 'FECHAR ECRÃ');
+    assert.match(I18N.en.out_close_window, /CLOSE/);
+    assert.match(I18N.pt.out_open_window, /ABRIR/);
+    // the keys of the buttons this row replaces are gone
+    for (const lang of ['en', 'pt']) for (const old of ['external_display', 'remote', 'open_display', 'sync_open_display']) {
+        assert.ok(!(old in I18N[lang]), lang + '.' + old + ' is unused now');
+    }
+});
+
+test('every strip has the Output row: Display with a monitor menu, Window, Web Timer with Copy link', () => {
+    for (const timer of OUTPUT_TIMERS) {
+        const markup = stripMarkup('strip-' + timer);
+        const ids = ['display-group', 'display', 'display-caret', 'display-menu', 'window', 'web', 'web-caret', 'web-menu', 'copy', 'hint']
+            .map((x) => 'out-' + timer + '-' + x);
+        assert.deepStrictEqual(ids.filter((id) => !markup.includes(' id="' + id + '"')), [], 'ids of the Output row of #strip-' + timer);
+        const order = ['display', 'window', 'web'].map((x) => markup.indexOf(' id="out-' + timer + '-' + x + '"'));
+        assert.ok(order[0] < order[1] && order[1] < order[2], 'Display, then Window, then Web Timer in #strip-' + timer);
+        assert.ok(markup.includes("toggleOutput('" + timer + "', 'display')"), 'Display button toggles the Display of ' + timer);
+        assert.ok(markup.includes("toggleOutput('" + timer + "', 'window')"), 'Window button toggles the Window of ' + timer);
+        assert.ok(markup.includes("openWebTimerOutput('" + timer + "')"), 'Web Timer button opens the page of ' + timer);
+        assert.ok(markup.includes("copyWebLink('" + timer + "')"), 'Copy link of ' + timer);
+        assert.ok(markup.includes('data-i18n="strip_output"'), 'the row is labelled Output');
+        // Display and Window start hidden: only an Electron window shows them
+        assert.ok(markup.includes('<div class="header-dropdown hidden" id="out-' + timer + '-display-group">'), 'the Display group starts hidden in #strip-' + timer);
+        assert.ok(/<button class="header-btn hidden" id="out-[a-z0-9]+-window"/.test(markup), 'the Window button starts hidden in #strip-' + timer);
+    }
+    // the old controls are gone, and the header button that opened remote.html with them
+    assert.ok(!html.includes("window.open('/remote.html'"), 'no button opens remote.html');
+    for (const gone of ['btn-presenter', 'btn-timer2-presenter', 'btn-sync-presenter', 'display-menu', 'timer2-display', 'sync-display']) {
+        assert.ok(!html.includes(' id="' + gone + '"'), gone + ' is removed');
+    }
+    const script = inlineScript();
+    for (const gone of ['populateTimer2Displays', 'populateSyncDisplays', 'toggleTimer2PresenterWindow', 'toggleSyncPresenterWindow',
+        'togglePresenter', 'updateTimer2PresenterButton', 'updateSyncPresenterButton', 'toggleDisplayMenu', 'selectPresenterDisplay',
+        'getPresenterStatus', 'toggleSyncPresenter', 'toggleTimer2Presenter', 'onSyncPresenterStatus', 'onTimer2PresenterStatus']) {
+        assert.ok(!script.includes(gone), gone + ' is gone from the page script');
+    }
+    // the Settings select and its record stay (an Apply-based setting)
+    assert.ok(html.includes(' id="set-presenter-display"'), 'the Settings select stays');
+    assert.ok(inlineScript().includes("{ id: 'set-presenter-display', key: 'presenterDisplayId', kind: 'select', numeric: true }"), 'and its SETTINGS_FIELDS entry');
+    // the keys the old header button had are not used by the page any more
+    assert.ok(!/data-i18n="remote"/.test(html));
+});
+
+test('webTimerPath and webTimerLink build the page of each timer', () => {
+    for (const timer of OUTPUT_TIMERS) {
+        const f = new Function(pageVarLine('OUTPUT_VIEWS') + '\n' + pageFunctionSource('webTimerPath') + '\n' + pageFunctionSource('webTimerLink') +
+            '\nreturn { webTimerPath, webTimerLink };')();
+        assert.strictEqual(f.webTimerPath(timer), '/presenter.html' + OUTPUT_VIEWS[timer], timer);
+        assert.strictEqual(f.webTimerLink(timer, { port: 3000, addresses: ['192.168.1.20', '10.0.0.4'] }, { protocol: 'http:', origin: 'http://localhost:3000' }),
+            'http://192.168.1.20:3000/presenter.html' + OUTPUT_VIEWS[timer], timer + ' uses the first address');
+        assert.strictEqual(f.webTimerLink(timer, { port: 3000, addresses: [] }, { protocol: 'http:', origin: 'http://localhost:3000' }),
+            'http://localhost:3000/presenter.html' + OUTPUT_VIEWS[timer], timer + ' with no address');
+        assert.strictEqual(f.webTimerLink(timer, null, { protocol: 'http:', origin: 'http://localhost:3000' }),
+            'http://localhost:3000/presenter.html' + OUTPUT_VIEWS[timer], timer + ' with no answer');
+    }
+});
+
+// the page around the output functions, replaced by fakes: elements with a class list, a recorded electronAPI and fetch
+function fakeElement(id) {
+    const classes = new Set();
+    const el = {
+        id, textContent: '', title: '', disabled: false, children: [], attrs: {}, onclick: null,
+        classList: {
+            add: (c) => classes.add(c),
+            remove: (c) => classes.delete(c),
+            contains: (c) => classes.has(c),
+            toggle: (c, force) => { const on = force === undefined ? !classes.has(c) : !!force; if (on) classes.add(c); else classes.delete(c); return on; },
+        },
+        setAttribute: (k, v) => { el.attrs[k] = String(v); },
+        getAttribute: (k) => el.attrs[k],
+        appendChild: (c) => { el.children.push(c); return c; },
+    };
+    // like the DOM: writing innerHTML replaces the children
+    Object.defineProperty(el, 'innerHTML', { get: () => '', set: () => { el.children = []; } });
+    return el;
+}
+
+function outputHarness(opts) {
+    const o = Object.assign({ electron: true, displays: [{ id: 7, index: 1, width: 1920, height: 1080, primary: false }, { id: 3, index: 0, width: 1280, height: 720, primary: true }], status: noMonitors(), settings: {}, fetchAnswer: null, clipboard: true }, opts);
+    const I18N = i18nTable();
+    const els = {};
+    const doc = {
+        getElementById: (id) => (els[id] = els[id] || fakeElement(id)),
+        createElement: (tag) => fakeElement('<' + tag + '>'),
+        addEventListener: () => {},
+        querySelectorAll: () => [],
+    };
+    const calls = [];
+    let statusListener = null;
+    const api = o.electron ? {
+        getOutputStatus: () => Promise.resolve(JSON.parse(JSON.stringify(o.status))),
+        onOutputStatus: (cb) => { statusListener = cb; },
+        getDisplays: () => Promise.resolve(o.displays),
+        openOutput: (timer, kind) => { calls.push(['open', timer, kind]); return Promise.resolve({ ok: true }); },
+        closeOutput: (timer, kind) => { calls.push(['close', timer, kind]); return Promise.resolve({ ok: true }); },
+        openWebTimer: (timer) => { calls.push(['web', timer]); return Promise.resolve({ ok: true }); },
+    } : undefined;
+    const fetched = [];
+    const fetchApi = (url, init) => {
+        fetched.push({ url, init });
+        if (o.fetchAnswer) return o.fetchAnswer(url, init);
+        if (url === '/api/network') return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ port: 3000, addresses: ['192.168.1.20'] }) });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+    };
+    const opened = [];
+    const copied = [];
+    const win = { electronAPI: api, open: (url, target) => { opened.push([url, target]); } };
+    const nav = o.clipboard ? { clipboard: { writeText: (text) => { copied.push(text); return Promise.resolve(); } } } : {};
+    const spies = { pending: 0 };
+    const touched = { presenterDisplayId: true };
+    const code = [
+        'var currentSettings = settingsRef;',
+        'var settingsTouched = touchedRef;',
+        'var outputDisplays = [];',
+        pageVarLine('OUTPUT_TIMERS'), pageVarLine('OUTPUT_DISPLAY_KEYS'), pageVarLine('OUTPUT_VIEWS'),
+        'var outputStatus = normalizeOutputStatus(null);',
+        OUTPUT_FUNCTIONS.map(pageFunctionSource).join('\n'),
+        'return { outputRowView: outputRowView, toggleOutput: toggleOutput, openWebTimerOutput: openWebTimerOutput, copyWebLink: copyWebLink,',
+        'selectOutputDisplay: selectOutputDisplay, refreshOutputs: refreshOutputs, renderOutputs: renderOutputs, buildOutputMenu: buildOutputMenu,',
+        'toggleOutputMenu: toggleOutputMenu, initOutputs: initOutputs, getStatus: function() { return outputStatus; } };',
+    ].join('\n');
+    const timers = [];
+    const fn = new Function('window', 'document', 'navigator', 'location', 'fetchApi', 'pinQuery', 't', 'setTimeout',
+        'settingsRef', 'touchedRef', 'refreshSettingsPending', 'markSettingsDirty', code);
+    const page = fn(win, doc, nav, { protocol: 'http:', origin: 'http://localhost:3000' }, fetchApi, () => '?pin=1234',
+        (k) => I18N.en[k] || k, (f) => { timers.push(f); return timers.length; }, o.settings, touched,
+        () => { spies.pending++; }, () => { spies.pending++; });
+    return { page, els, calls, fetched, opened, copied, spies, touched, timers, emit: (s) => statusListener(s), hasListener: () => !!statusListener };
+}
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+test('outside Electron: Web Timer opens /presenter.html in a new tab, Display and Window stay hidden, nothing throws', async () => {
+    const h = outputHarness({ electron: false });
+    h.page.initOutputs();
+    await tick();
+    for (const timer of OUTPUT_TIMERS) {
+        assert.ok(h.els['out-' + timer + '-display-group'].classList.contains('hidden'), timer + ' Display hidden');
+        assert.ok(h.els['out-' + timer + '-window'].classList.contains('hidden'), timer + ' Window hidden');
+        assert.ok(!h.els['out-' + timer + '-web'].classList.contains('hidden'), timer + ' Web Timer visible');
+        h.page.openWebTimerOutput(timer);
+    }
+    assert.deepStrictEqual(h.opened, OUTPUT_TIMERS.map((timer) => ['/presenter.html' + OUTPUT_VIEWS[timer], '_blank']));
+    assert.deepStrictEqual(h.calls, [], 'no electronAPI call');
+    // the Display and Window buttons do nothing without Electron
+    await h.page.toggleOutput('main', 'window');
+    assert.deepStrictEqual(h.calls, []);
+});
+
+test('in Electron the Web Timer button calls openWebTimer with the timer', () => {
+    const h = outputHarness();
+    for (const timer of OUTPUT_TIMERS) h.page.openWebTimerOutput(timer);
+    assert.deepStrictEqual(h.calls, OUTPUT_TIMERS.map((timer) => ['web', timer]));
+    assert.deepStrictEqual(h.opened, [], 'no browser tab');
+});
+
+test('Copy link reads GET /api/network and copies http://<first address>:<port>/presenter.html with the right view', async () => {
+    for (const timer of OUTPUT_TIMERS) {
+        const h = outputHarness();
+        await h.page.copyWebLink(timer);
+        assert.strictEqual(h.fetched[0].url, '/api/network');
+        assert.deepStrictEqual(h.copied, ['http://192.168.1.20:3000/presenter.html' + OUTPUT_VIEWS[timer]], timer);
+        const item = h.els['out-' + timer + '-copy'];
+        assert.strictEqual(item.textContent, 'Link copied', 'visible feedback');
+        // the feedback goes away again
+        h.timers.forEach((f) => f());
+        assert.strictEqual(item.textContent, 'Copy link', 'the label comes back');
+    }
+});
+
+test('Copy link falls back to location.origin without addresses or when the request fails, and to a copy command without the clipboard API', async () => {
+    const none = outputHarness({ fetchAnswer: () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ port: 3000, addresses: [] }) }) });
+    await none.page.copyWebLink('sync');
+    assert.deepStrictEqual(none.copied, ['http://localhost:3000/presenter.html?view=sync']);
+
+    const failed = outputHarness({ fetchAnswer: () => Promise.reject(new Error('offline')) });
+    await failed.page.copyWebLink('timer2');
+    assert.deepStrictEqual(failed.copied, ['http://localhost:3000/presenter.html?view=timer2']);
+
+    // no navigator.clipboard: the page uses a hidden textarea and execCommand
+    const text = pageFunctionSource('copyWebLink');
+    assert.match(text, /execCommand\('copy'\)/, 'a fallback copy command exists');
+    assert.match(text, /navigator\.clipboard/, 'the clipboard API is tried first');
+});
+
+test('choosing a monitor in the Display menu saves only that timer key, at once, with the PIN', async () => {
+    for (const timer of OUTPUT_TIMERS) {
+        const h = outputHarness();
+        await h.page.selectOutputDisplay(timer, 7);
+        assert.strictEqual(h.fetched.length, 1, 'one request');
+        assert.strictEqual(h.fetched[0].url, '/api/settings?pin=1234');
+        assert.strictEqual(h.fetched[0].init.method, 'POST');
+        assert.deepStrictEqual(JSON.parse(h.fetched[0].init.body), { [OUTPUT_DISPLAY_KEYS[timer]]: 7 }, 'only the key of ' + timer);
+        assert.deepStrictEqual(h.calls, [], 'a Display that is closed is not opened');
+    }
+});
+
+test('choosing a monitor while that Display is open closes it and opens it again', async () => {
+    const status = noMonitors();
+    status.timer2.display = true;
+    const h = outputHarness({ status });
+    h.page.initOutputs();
+    await tick();
+    await h.page.selectOutputDisplay('timer2', 7);
+    assert.deepStrictEqual(h.calls, [['close', 'timer2', 'display'], ['open', 'timer2', 'display']], 'close, then open, same timer');
+    assert.deepStrictEqual(JSON.parse(h.fetched[h.fetched.length - 1].init.body), { presenter2DisplayId: 7 });
+
+    // another timer's Display being open does not matter
+    const other = outputHarness({ status });
+    other.page.initOutputs();
+    await tick();
+    await other.page.selectOutputDisplay('main', 7);
+    assert.deepStrictEqual(other.calls, []);
+
+    // a refused save does not touch the open Display
+    const refused = outputHarness({ status, fetchAnswer: () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({}) }) });
+    refused.page.initOutputs();
+    await tick();
+    await refused.page.selectOutputDisplay('timer2', 7);
+    assert.deepStrictEqual(refused.calls, []);
+});
+
+test('the Display and Window buttons open or close by the current state', async () => {
+    const status = noMonitors();
+    status.main.window = true;
+    const h = outputHarness({ status });
+    h.page.initOutputs();
+    await tick();
+    await h.page.toggleOutput('main', 'window');
+    await h.page.toggleOutput('timer2', 'display');
+    await h.page.toggleOutput('sync', 'window');
+    assert.deepStrictEqual(h.calls, [['close', 'main', 'window'], ['open', 'timer2', 'display'], ['open', 'sync', 'window']]);
+});
+
+test('the row follows getOutputStatus at load and onOutputStatus afterwards', async () => {
+    const status = noMonitors();
+    status.main.window = true;
+    const h = outputHarness({ status });
+    h.page.initOutputs();
+    await tick();
+    assert.ok(h.hasListener(), 'onOutputStatus is registered');
+    let main = h.els;
+    assert.strictEqual(main['out-main-window'].textContent, 'CLOSE WINDOW', 'loaded state');
+    assert.ok(main['out-main-window'].classList.contains('active'));
+    assert.strictEqual(main['out-main-display'].disabled, true, 'Display waits while the Window is open');
+    assert.ok(main['out-main-display'].title.length > 0, 'and says why');
+    assert.strictEqual(main['out-timer2-window'].textContent, 'OPEN WINDOW');
+    assert.strictEqual(main['out-timer2-display'].disabled, false, 'external monitor present');
+
+    // an event: the Window closed, the sync Display opened
+    const next = noMonitors();
+    next.sync.display = true;
+    h.emit(next);
+    await tick();
+    assert.strictEqual(main['out-main-window'].textContent, 'OPEN WINDOW');
+    assert.ok(!main['out-main-window'].classList.contains('active'));
+    assert.strictEqual(main['out-main-display'].disabled, false);
+    assert.strictEqual(main['out-sync-display'].textContent, 'CLOSE DISPLAY');
+    assert.strictEqual(main['out-sync-window'].disabled, true);
+    assert.strictEqual(main['out-sync-display'].attrs['aria-pressed'], 'true');
+
+    // the monitor menu lists the external monitors only (not the primary), the saved one marked
+    h.page.buildOutputMenu('main');
+    const menu = main['out-main-display-menu'];
+    assert.strictEqual(menu.children.length, 1);
+    assert.match(menu.children[0].textContent, /Display 2 — 1920×1080/);
+});
+
+test('an output event does not touch the pending Settings', async () => {
+    const h = outputHarness({ settings: { presenterDisplayId: 3 } });
+    h.page.initOutputs();
+    await tick();
+    const next = noMonitors();
+    next.main.display = true;
+    h.emit(next);
+    await tick();
+    await h.page.toggleOutput('main', 'display');
+    h.page.buildOutputMenu('main');
+    assert.strictEqual(h.spies.pending, 0, 'refreshSettingsPending and markSettingsDirty were not called');
+    assert.deepStrictEqual(h.touched, { presenterDisplayId: true }, 'the touched keys are as they were');
+    assert.strictEqual(h.fetched.filter((f) => f.url.indexOf('/api/settings') === 0).length, 0, 'no settings were saved');
+    for (const name of ['initOutputs', 'refreshOutputs', 'refreshOutputDisplays', 'renderOutputButton', 'renderOutputs', 'normalizeOutputStatus', 'toggleOutput']) {
+        assert.doesNotMatch(pageFunctionSource(name), /refreshSettingsPending|settingsTouched|settingsBaseline|markSettingsDirty|renderApplyBar/, name + ' stays out of the pending state');
+    }
+});
+
+test('the page registers the output row at load and the Settings select is untouched by it', () => {
+    const script = inlineScript();
+    assert.match(script, /\n        initOutputs\(\);/, 'initOutputs() runs at load');
+    assert.match(pageFunctionSource('applyLanguage'), /renderOutputs\(\)/, 'a language change redraws the row');
+    assert.match(pageFunctionSource('populateDisplaySelects'), /refreshOutputDisplays\(\)/, 'the strip menus follow the monitor list');
+    assert.doesNotMatch(pageFunctionSource('populateDisplaySelects'), /buildDisplayMenu/);
 });

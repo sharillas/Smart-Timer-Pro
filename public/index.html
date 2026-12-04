@@ -202,6 +202,12 @@
         .strip-row .btn-set { height: 36px; padding: 0 14px; }
         .strip-row .header-btn { height: 32px; padding: 0 12px; white-space: nowrap; }
         .strip-row .header-menu { left: 0; right: auto; }
+        .strip-row .header-dropdown .header-btn:not(.header-caret) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+        .strip-row .header-dropdown .header-caret { padding: 0 8px; border-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+        .strip-row .header-menu { min-width: 200px; }
+        .strip-row .header-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .strip-row .header-btn:disabled:hover { border-color: var(--border); }
+        .out-hint { flex: 1 1 100%; font-size: 11px; line-height: 1.4; color: var(--text-dim); }
 
         /* --- LOWER PANELS: Presets, Agenda, Messages / Visual Presets, Event Logo, Live Monitor --- */
         .panels {
@@ -792,14 +798,22 @@
                             <button id="btn-clock" onclick="toggleClock()" class="chip-toggle" aria-pressed="false" data-i18n="ind_clock">Clock</button>
                             <button id="btn-flash" onclick="toggleFlash()" class="chip-toggle" aria-pressed="false" data-i18n="ind_flash">Flash</button>
                         </div>
-                        <div class="strip-row">
+                        <div class="strip-row out-row">
                             <span class="strip-label" data-i18n="strip_output">Output</span>
-                            <div class="header-dropdown">
-                                <button class="header-btn" id="btn-presenter" onclick="togglePresenter()" data-i18n="external_display">EXTERNAL DISPLAY</button>
-                                <button class="header-btn header-caret" onclick="toggleDisplayMenu(event)" title="Choose display">▾</button>
-                                <div class="header-menu hidden" id="display-menu"></div>
+                            <div class="header-dropdown hidden" id="out-main-display-group">
+                                <button class="header-btn" id="out-main-display" onclick="toggleOutput('main', 'display')" aria-pressed="false">OPEN DISPLAY</button>
+                                <button class="header-btn header-caret" id="out-main-display-caret" onclick="toggleOutputMenu(event, 'main', 'display')" aria-haspopup="true" aria-expanded="false" title="Choose monitor" aria-label="Choose monitor">▾</button>
+                                <div class="header-menu hidden" id="out-main-display-menu"></div>
                             </div>
-                            <button class="header-btn" onclick="window.open('/remote.html', '_blank')" data-i18n="remote">WEB TIMER</button>
+                            <button class="header-btn hidden" id="out-main-window" onclick="toggleOutput('main', 'window')" aria-pressed="false">OPEN WINDOW</button>
+                            <div class="header-dropdown">
+                                <button class="header-btn" id="out-main-web" onclick="openWebTimerOutput('main')" data-i18n="out_web_timer">WEB TIMER</button>
+                                <button class="header-btn header-caret" id="out-main-web-caret" onclick="toggleOutputMenu(event, 'main', 'web')" aria-haspopup="true" aria-expanded="false" title="Web Timer options" aria-label="Web Timer options">▾</button>
+                                <div class="header-menu hidden" id="out-main-web-menu">
+                                    <button id="out-main-copy" onclick="copyWebLink('main')" data-i18n="out_copy_link">Copy link</button>
+                                </div>
+                            </div>
+                            <div class="out-hint hidden" id="out-main-hint"></div>
                         </div>
                     </div>
                 </section>
@@ -835,10 +849,22 @@
                             <input type="text" id="timer2-input" placeholder="HH:MM:SS" class="custom-input strip-input" aria-label="Second timer time">
                             <button onclick="timer2Set()" class="btn-set" data-i18n="set">SET</button>
                         </div>
-                        <div class="strip-row">
+                        <div class="strip-row out-row">
                             <span class="strip-label" data-i18n="strip_output">Output</span>
-                            <select id="timer2-display" class="custom-input" aria-label="Second timer display"></select>
-                            <button id="btn-timer2-presenter" onclick="toggleTimer2PresenterWindow()" class="header-btn" data-i18n="open_display">OPEN DISPLAY</button>
+                            <div class="header-dropdown hidden" id="out-timer2-display-group">
+                                <button class="header-btn" id="out-timer2-display" onclick="toggleOutput('timer2', 'display')" aria-pressed="false">OPEN DISPLAY</button>
+                                <button class="header-btn header-caret" id="out-timer2-display-caret" onclick="toggleOutputMenu(event, 'timer2', 'display')" aria-haspopup="true" aria-expanded="false" title="Choose monitor" aria-label="Choose monitor">▾</button>
+                                <div class="header-menu hidden" id="out-timer2-display-menu"></div>
+                            </div>
+                            <button class="header-btn hidden" id="out-timer2-window" onclick="toggleOutput('timer2', 'window')" aria-pressed="false">OPEN WINDOW</button>
+                            <div class="header-dropdown">
+                                <button class="header-btn" id="out-timer2-web" onclick="openWebTimerOutput('timer2')" data-i18n="out_web_timer">WEB TIMER</button>
+                                <button class="header-btn header-caret" id="out-timer2-web-caret" onclick="toggleOutputMenu(event, 'timer2', 'web')" aria-haspopup="true" aria-expanded="false" title="Web Timer options" aria-label="Web Timer options">▾</button>
+                                <div class="header-menu hidden" id="out-timer2-web-menu">
+                                    <button id="out-timer2-copy" onclick="copyWebLink('timer2')" data-i18n="out_copy_link">Copy link</button>
+                                </div>
+                            </div>
+                            <div class="out-hint hidden" id="out-timer2-hint"></div>
                         </div>
                     </div>
                 </section>
@@ -863,10 +889,22 @@
                             <button onclick="syncCmd('now')" class="btn-ghost strip-btn" data-i18n="sync_now">SYNC NOW</button>
                             <button onclick="openSyncGuide()" class="btn-ghost strip-btn" data-i18n="sync_guide_btn">GUIDE</button>
                         </div>
-                        <div class="strip-row">
+                        <div class="strip-row out-row">
                             <span class="strip-label" data-i18n="strip_output">Output</span>
-                            <select id="sync-display" class="custom-input" aria-label="Sync timer display"></select>
-                            <button id="btn-sync-presenter" onclick="toggleSyncPresenterWindow()" class="header-btn" data-i18n="sync_open_display">OPEN DISPLAY</button>
+                            <div class="header-dropdown hidden" id="out-sync-display-group">
+                                <button class="header-btn" id="out-sync-display" onclick="toggleOutput('sync', 'display')" aria-pressed="false">OPEN DISPLAY</button>
+                                <button class="header-btn header-caret" id="out-sync-display-caret" onclick="toggleOutputMenu(event, 'sync', 'display')" aria-haspopup="true" aria-expanded="false" title="Choose monitor" aria-label="Choose monitor">▾</button>
+                                <div class="header-menu hidden" id="out-sync-display-menu"></div>
+                            </div>
+                            <button class="header-btn hidden" id="out-sync-window" onclick="toggleOutput('sync', 'window')" aria-pressed="false">OPEN WINDOW</button>
+                            <div class="header-dropdown">
+                                <button class="header-btn" id="out-sync-web" onclick="openWebTimerOutput('sync')" data-i18n="out_web_timer">WEB TIMER</button>
+                                <button class="header-btn header-caret" id="out-sync-web-caret" onclick="toggleOutputMenu(event, 'sync', 'web')" aria-haspopup="true" aria-expanded="false" title="Web Timer options" aria-label="Web Timer options">▾</button>
+                                <div class="header-menu hidden" id="out-sync-web-menu">
+                                    <button id="out-sync-copy" onclick="copyWebLink('sync')" data-i18n="out_copy_link">Copy link</button>
+                                </div>
+                            </div>
+                            <div class="out-hint hidden" id="out-sync-hint"></div>
                         </div>
                     </div>
                 </section>
@@ -1751,9 +1789,7 @@
         // --- INTERNATIONALIZATION (EN / PT) ---
         var I18N = {
             en: {
-                external_display: 'EXTERNAL DISPLAY',
                 settings: 'SETTINGS',
-                remote: 'WEB TIMER',
                 apply: 'APPLY',
                 audio_off: 'AUDIO OFF',
                 audio_on: 'AUDIO ON',
@@ -1860,10 +1896,8 @@
                 sync_host_ph: 'IP (e.g. 192.168.1.10)',
                 sync_url_ph: 'http://ip/api/...',
                 sync_now: 'SYNC NOW',
-                sync_open_display: 'OPEN DISPLAY',
                 second_timer: 'Second Timer',
                 timer2_settings: 'Second Timer Display',
-                open_display: 'OPEN DISPLAY',
                 set: 'SET',
                 sync_test: 'TEST CONNECTION',
                 sync_selected: 'Selected clip (active column)',
@@ -1874,6 +1908,20 @@
                 strip_main: 'Main Timer',
                 strip_sync: 'External Sync',
                 strip_output: 'Output',
+                out_open_display: 'OPEN DISPLAY',
+                out_close_display: 'CLOSE DISPLAY',
+                out_open_window: 'OPEN WINDOW',
+                out_close_window: 'CLOSE WINDOW',
+                out_web_timer: 'WEB TIMER',
+                out_hint_no_display: 'No external monitor connected: connect one to use Display.',
+                out_hint_window_open: 'Close the Window to open the Display.',
+                out_hint_display_open: 'Close the Display to open the Window.',
+                out_choose_monitor: 'Choose monitor',
+                out_no_monitors: 'No external monitor',
+                out_web_menu: 'Web Timer options',
+                out_copy_link: 'Copy link',
+                out_copied: 'Link copied',
+                out_copy_failed: 'Could not copy',
                 strip_from: 'of',
                 state_running: 'RUNNING',
                 state_paused: 'PAUSED',
@@ -1922,9 +1970,7 @@
                 ind_flash: 'Flash'
             },
             pt: {
-                external_display: 'ECRÃ EXTERNO',
                 settings: 'DEFINIÇÕES',
-                remote: 'WEB TIMER',
                 apply: 'APLICAR',
                 audio_off: 'ÁUDIO OFF',
                 audio_on: 'ÁUDIO ON',
@@ -2031,10 +2077,8 @@
                 sync_host_ph: 'IP (ex: 192.168.1.10)',
                 sync_url_ph: 'http://ip/api/...',
                 sync_now: 'SYNC NOW',
-                sync_open_display: 'ABRIR ECRÃ',
                 second_timer: 'Timer Secundário',
                 timer2_settings: 'Ecrã do Timer Secundário',
-                open_display: 'ABRIR ECRÃ',
                 set: 'DEFINIR',
                 sync_test: 'TESTAR LIGAÇÃO',
                 sync_selected: 'Clip selecionado (coluna ativa)',
@@ -2045,6 +2089,20 @@
                 strip_main: 'Timer Principal',
                 strip_sync: 'Sync Externo',
                 strip_output: 'Saída',
+                out_open_display: 'ABRIR ECRÃ',
+                out_close_display: 'FECHAR ECRÃ',
+                out_open_window: 'ABRIR JANELA',
+                out_close_window: 'FECHAR JANELA',
+                out_web_timer: 'WEB TIMER',
+                out_hint_no_display: 'Nenhum monitor externo ligado: ligue um para usar o Ecrã.',
+                out_hint_window_open: 'Feche a Janela para abrir o Ecrã.',
+                out_hint_display_open: 'Feche o Ecrã para abrir a Janela.',
+                out_choose_monitor: 'Escolher monitor',
+                out_no_monitors: 'Nenhum monitor externo',
+                out_web_menu: 'Opções do Web Timer',
+                out_copy_link: 'Copiar ligação',
+                out_copied: 'Ligação copiada',
+                out_copy_failed: 'Não foi possível copiar',
                 strip_from: 'de',
                 state_running: 'A CORRER',
                 state_paused: 'EM PAUSA',
@@ -2118,18 +2176,8 @@
             if (go && !go.classList.contains('hidden')) go.textContent = t('go');
             var pause = document.getElementById('btn-pause');
             if (pause && !pause.classList.contains('hidden')) pause.textContent = t('pause');
+            renderOutputs();
             if (lastState) updateStrips(lastState);
-        }
-
-        // --- ELECTRON ---
-        function togglePresenter() {
-            if (window.electronAPI) {
-                window.electronAPI.togglePresenter().then(function(active) {
-                    document.getElementById('btn-presenter').classList.toggle('active', active);
-                });
-            } else {
-                window.open('/presenter.html', 'presenter', 'fullscreen=yes');
-            }
         }
 
         // --- DISPLAY SELECTION ---
@@ -2170,60 +2218,280 @@
                     var hint = document.getElementById('display-hint');
                     if (hint) hint.style.display = '';
                 }
-                buildDisplayMenu();
+                refreshOutputDisplays();
             });
         }
 
-        function buildDisplayMenu() {
-            var menu = document.getElementById('display-menu');
-            if (!menu || !window.electronAPI) return;
+        // --- OUTPUTS: the Output row of each timer strip (Display, Window, Web Timer) ---
+        var OUTPUT_TIMERS = ['main', 'timer2', 'sync'];
+        var OUTPUT_DISPLAY_KEYS = { main: 'presenterDisplayId', timer2: 'presenter2DisplayId', sync: 'presenterSyncDisplayId' };
+        var OUTPUT_VIEWS = { main: '', timer2: 'timer2', sync: 'sync' };
+        var outputStatus = normalizeOutputStatus(null);
+        var outputDisplays = [];      // the external monitors, as getDisplays() lists them
+
+        // status = { main: { display, window }, timer2: {...}, sync: {...} } with every flag a boolean
+        function normalizeOutputStatus(status) {
+            var out = {};
+            OUTPUT_TIMERS.forEach(function(timer) {
+                var s = status && status[timer] ? status[timer] : {};
+                out[timer] = { display: !!s.display, window: !!s.window };
+            });
+            return out;
+        }
+
+        // What the Output row shows for one timer: status = { display, window } of that timer.
+        // Display and Window exclude each other; Display needs an external monitor; outside Electron only the
+        // Web Timer exists.
+        function outputRowView(status, hasElectron, externalCount) {
+            var st = status || {};
+            var displayOpen = !!st.display;
+            var windowOpen = !!st.window;
+            var shown = !!hasElectron;
+            var display = {
+                visible: shown, active: displayOpen, disabled: false, hint: '',
+                label: t(displayOpen ? 'out_close_display' : 'out_open_display')
+            };
+            var win = {
+                visible: shown, active: windowOpen, disabled: false, hint: '',
+                label: t(windowOpen ? 'out_close_window' : 'out_open_window')
+            };
+            if (windowOpen && !displayOpen) {
+                display.disabled = true;
+                display.hint = t('out_hint_window_open');
+            } else if (!displayOpen && !(externalCount > 0)) {
+                display.disabled = true;
+                display.hint = t('out_hint_no_display');
+            }
+            if (displayOpen && !windowOpen) {
+                win.disabled = true;
+                win.hint = t('out_hint_display_open');
+            }
+            return { display: display, window: win, webTimer: { visible: true } };
+        }
+
+        function webTimerPath(timer) {
+            var view = OUTPUT_VIEWS[timer];
+            return '/presenter.html' + (view ? '?view=' + view : '');
+        }
+
+        // net = the answer of GET /api/network ({ port, addresses }), loc = { protocol, origin }
+        function webTimerLink(timer, net, loc) {
+            var address = net && net.addresses && net.addresses.length ? net.addresses[0] : null;
+            if (address && net.port) return loc.protocol + '//' + address + ':' + net.port + webTimerPath(timer);
+            return loc.origin + webTimerPath(timer);
+        }
+
+        // the monitor the Display of a timer would use: the saved one if it is external, else the first external
+        function outputMenuChoice(timer) {
+            var saved = currentSettings ? currentSettings[OUTPUT_DISPLAY_KEYS[timer]] : null;
+            if (saved !== null && saved !== undefined && saved !== '') {
+                for (var i = 0; i < outputDisplays.length; i++) {
+                    if (outputDisplays[i].id === Number(saved)) return outputDisplays[i].id;
+                }
+            }
+            return outputDisplays.length ? outputDisplays[0].id : null;
+        }
+
+        function toggleOutput(timer, kind) {
+            var api = window.electronAPI;
+            if (!api) return Promise.resolve(null);
+            var open = !!(outputStatus[timer] && outputStatus[timer][kind]);
+            return Promise.resolve(open ? api.closeOutput(timer, kind) : api.openOutput(timer, kind)).then(function(r) {
+                // a refused open means the row was out of date: ask the real state
+                if (r && r.ok === false) refreshOutputs();
+                return r;
+            });
+        }
+
+        function openWebTimerOutput(timer) {
+            if (window.electronAPI) return window.electronAPI.openWebTimer(timer);
+            window.open(webTimerPath(timer), '_blank');
+            return null;
+        }
+
+        function copyWebLink(timer) {
+            var item = document.getElementById('out-' + timer + '-copy');
+            function show(key) {
+                if (!item) return;
+                item.textContent = t(key);
+                setTimeout(function() {
+                    item.textContent = t('out_copy_link');
+                    closeOutputMenus();
+                }, 1500);
+            }
+            function copy(text) {
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    return navigator.clipboard.writeText(text).then(function() { return true; }, function() { return false; });
+                }
+                var area = document.createElement('textarea');
+                area.value = text;
+                area.setAttribute('readonly', '');
+                area.style.position = 'fixed';
+                area.style.opacity = '0';
+                document.body.appendChild(area);
+                area.select();
+                var ok = false;
+                try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+                document.body.removeChild(area);
+                return Promise.resolve(ok);
+            }
+            return Promise.resolve().then(function() {
+                return fetchApi('/api/network');
+            }).then(function(r) {
+                return r && r.ok ? r.json() : null;
+            }).catch(function() {
+                return null;
+            }).then(function(net) {
+                return copy(webTimerLink(timer, net, location));
+            }).then(function(ok) {
+                show(ok ? 'out_copied' : 'out_copy_failed');
+                return ok;
+            });
+        }
+
+        // the monitor menu of the Display button: saves that timer's key at once and, if its Display is open,
+        // closes it and opens it again on the new monitor
+        function selectOutputDisplay(timer, id) {
+            var key = OUTPUT_DISPLAY_KEYS[timer];
+            var body = {};
+            body[key] = id;
+            closeOutputMenus();
+            return fetchApi('/api/settings' + pinQuery(), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            }).then(function(r) {
+                var api = window.electronAPI;
+                if (!r || !r.ok || !api || !(outputStatus[timer] && outputStatus[timer].display)) return null;
+                return Promise.resolve(api.closeOutput(timer, 'display')).then(function() {
+                    return api.openOutput(timer, 'display');
+                });
+            });
+        }
+
+        function refreshOutputDisplays() {
+            var api = window.electronAPI;
+            if (!api) return Promise.resolve();
+            return Promise.resolve(api.getDisplays()).then(function(list) {
+                outputDisplays = (list || []).filter(function(d) { return !d.primary; });
+                renderOutputs();
+            });
+        }
+
+        // the real state of the outputs and of the monitors
+        function refreshOutputs() {
+            var api = window.electronAPI;
+            if (!api) return Promise.resolve();
+            return Promise.resolve(api.getOutputStatus()).then(function(status) {
+                outputStatus = normalizeOutputStatus(status);
+                return refreshOutputDisplays();
+            });
+        }
+
+        function renderOutputButton(button, view) {
+            if (!button) return;
+            button.textContent = view.label;
+            button.classList.toggle('active', view.active);
+            button.disabled = view.disabled;
+            button.title = view.hint;
+            button.setAttribute('aria-pressed', view.active ? 'true' : 'false');
+        }
+
+        function renderOutputs() {
+            var hasElectron = !!window.electronAPI;
+            OUTPUT_TIMERS.forEach(function(timer) {
+                var view = outputRowView(outputStatus[timer], hasElectron, outputDisplays.length);
+                var prefix = 'out-' + timer + '-';
+                document.getElementById(prefix + 'display-group').classList.toggle('hidden', !view.display.visible);
+                document.getElementById(prefix + 'window').classList.toggle('hidden', !view.window.visible);
+                document.getElementById(prefix + 'web').classList.toggle('hidden', !view.webTimer.visible);
+                renderOutputButton(document.getElementById(prefix + 'display'), view.display);
+                renderOutputButton(document.getElementById(prefix + 'window'), view.window);
+                var caret = document.getElementById(prefix + 'display-caret');
+                caret.disabled = outputDisplays.length === 0;
+                caret.title = t('out_choose_monitor');
+                caret.setAttribute('aria-label', t('out_choose_monitor'));
+                var webCaret = document.getElementById(prefix + 'web-caret');
+                webCaret.title = t('out_web_menu');
+                webCaret.setAttribute('aria-label', t('out_web_menu'));
+                // the reason a button is disabled stays visible under the row, not only in the tooltip
+                var hint = view.display.disabled ? view.display.hint : (view.window.disabled ? view.window.hint : '');
+                var hintEl = document.getElementById(prefix + 'hint');
+                hintEl.textContent = view.display.visible ? hint : '';
+                hintEl.classList.toggle('hidden', !(view.display.visible && hint));
+                buildOutputMenu(timer);
+            });
+        }
+
+        function buildOutputMenu(timer) {
+            var menu = document.getElementById('out-' + timer + '-display-menu');
+            if (!menu) return;
             var lang = (currentSettings && currentSettings.language) || 'en';
-            var currentId = currentSettings ? currentSettings.presenterDisplayId : null;
+            var chosen = outputMenuChoice(timer);
             menu.innerHTML = '';
-            displayList.forEach(function(d) {
+            if (!outputDisplays.length) {
+                var empty = document.createElement('button');
+                empty.textContent = t('out_no_monitors');
+                empty.disabled = true;
+                menu.appendChild(empty);
+                return;
+            }
+            outputDisplays.forEach(function(d) {
                 var b = document.createElement('button');
                 b.textContent = displayLabel(d, lang);
-                if (currentId !== null && currentId !== undefined && Number(currentId) === d.id) b.classList.add('selected');
-                b.onclick = function(e) { e.stopPropagation(); selectPresenterDisplay(d.id); };
+                if (chosen === d.id) b.classList.add('selected');
+                b.onclick = function(e) {
+                    if (e) e.stopPropagation();
+                    selectOutputDisplay(timer, d.id);
+                };
                 menu.appendChild(b);
             });
         }
 
-        function toggleDisplayMenu(e) {
+        // which = 'display' (monitor list) or 'web' (Copy link); one menu is open at a time
+        function toggleOutputMenu(e, timer, which) {
             if (e) e.stopPropagation();
-            var menu = document.getElementById('display-menu');
+            var menu = document.getElementById('out-' + timer + '-' + which + '-menu');
             if (!menu) return;
-            buildDisplayMenu();
-            menu.classList.toggle('hidden');
+            var wasHidden = menu.classList.contains('hidden');
+            closeOutputMenus();
+            if (!wasHidden) return;
+            if (which === 'display') buildOutputMenu(timer);
+            menu.classList.remove('hidden');
+            var caret = document.getElementById('out-' + timer + '-' + which + '-caret');
+            if (caret) caret.setAttribute('aria-expanded', 'true');
+            if (which === 'display') refreshOutputDisplays();
         }
 
-        function closeDisplayMenu() {
-            var menu = document.getElementById('display-menu');
-            if (menu) menu.classList.add('hidden');
-        }
-
-        async function selectPresenterDisplay(id) {
-            currentSettings.presenterDisplayId = id;
-            fetchApi('/api/settings' + pinQuery(), {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ presenterDisplayId: id })
+        function closeOutputMenus() {
+            OUTPUT_TIMERS.forEach(function(timer) {
+                ['display', 'web'].forEach(function(which) {
+                    var menu = document.getElementById('out-' + timer + '-' + which + '-menu');
+                    if (menu) menu.classList.add('hidden');
+                    var caret = document.getElementById('out-' + timer + '-' + which + '-caret');
+                    if (caret) caret.setAttribute('aria-expanded', 'false');
+                });
             });
-            closeDisplayMenu();
-            buildDisplayMenu();
-            if (window.electronAPI) {
-                var open = await window.electronAPI.getPresenterStatus();
-                if (open) {
-                    await window.electronAPI.togglePresenter();
-                    setTimeout(function() { window.electronAPI.togglePresenter(); }, 700);
-                }
-            }
+        }
+
+        // the row follows the real state: at load, and on every event of the main process
+        function initOutputs() {
+            renderOutputs();
+            var api = window.electronAPI;
+            if (!api) return;
+            api.onOutputStatus(function(status) {
+                outputStatus = normalizeOutputStatus(status);
+                renderOutputs();
+                refreshOutputDisplays();
+            });
+            refreshOutputs();
         }
 
         document.addEventListener('click', function(e) {
-            var dd = document.querySelector('.header-dropdown');
-            if (dd && !dd.contains(e.target)) closeDisplayMenu();
+            if (!e.target.closest || !e.target.closest('.header-dropdown')) closeOutputMenus();
         });
+
+        initOutputs();
 
         // --- AUDIO ---
         function toggleAudio() {
@@ -3075,32 +3343,9 @@
         }
         buildSyncTargets();
 
-        function populateSyncDisplays() {
-            var sel = document.getElementById('sync-display');
-            if (!sel || !window.electronAPI) return;
-            var currentId = currentSettings ? currentSettings.presenterSyncDisplayId : null;
-            var lang = (currentSettings && currentSettings.language) || 'en';
-            var options = '<option value="window">' + (lang === 'pt' ? 'Janela' : 'Window') + '</option>';
-            displayList.forEach(function(d) {
-                var selAttr = currentId !== null && currentId !== undefined && Number(currentId) === d.id ? ' selected' : '';
-                options += '<option value="' + d.id + '"' + selAttr + '>' + displayLabel(d, lang) + '</option>';
-            });
-            sel.innerHTML = options;
-            sel.onchange = function() {
-                var v = sel.value;
-                fetchApi('/api/settings' + pinQuery(), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ presenterSyncDisplayId: v === 'window' ? null : Number(v) })
-                });
-            };
-        }
-
-        // what follows the server at once: the display selects and FOLLOW. The connection fields are
+        // what follows the server at once: FOLLOW. The connection fields are
         // the settings form's, so a value typed there is not overwritten.
         function populateSyncSettings(s) {
-            populateSyncDisplays();
-            populateTimer2Displays();
             updateSyncFollowButton(!!s.syncFollow);
         }
 
@@ -3240,25 +3485,6 @@
             if (timeEl) timeEl.textContent = formatSyncTime(st.timeLeft);
         }
 
-        function updateSyncPresenterButton(active) {
-            var btn = document.getElementById('btn-sync-presenter');
-            if (!btn) return;
-            var lang = (currentSettings && currentSettings.language) || 'en';
-            var pt = lang === 'pt';
-            btn.textContent = active ? (pt ? 'FECHAR ECRÃ' : 'CLOSE DISPLAY') : (pt ? 'ABRIR ECRÃ' : 'OPEN DISPLAY');
-            btn.classList.toggle('active', !!active);
-        }
-
-        function toggleSyncPresenterWindow() {
-            if (window.electronAPI) {
-                window.electronAPI.toggleSyncPresenter().then(function(active) {
-                    updateSyncPresenterButton(active);
-                });
-            } else {
-                window.open('/presenter.html?view=sync', 'syncpresenter');
-            }
-        }
-
         // --- SECOND TIMER ---
         function timer2Cmd(cmd) {
             api('timer2/' + cmd);
@@ -3322,60 +3548,6 @@
                 }
             }
         }, 1000);
-
-        function populateTimer2Displays() {
-            var sel = document.getElementById('timer2-display');
-            if (!sel) return;
-            if (!window.electronAPI) {
-                sel.innerHTML = '<option value="window">Window</option>';
-                return;
-            }
-            var currentId = currentSettings ? currentSettings.presenter2DisplayId : null;
-            var lang = (currentSettings && currentSettings.language) || 'en';
-            var options = '<option value="window">' + (lang === 'pt' ? 'Janela' : 'Window') + '</option>';
-            displayList.forEach(function(d) {
-                var selAttr = currentId !== null && currentId !== undefined && Number(currentId) === d.id ? ' selected' : '';
-                options += '<option value="' + d.id + '"' + selAttr + '>' + displayLabel(d, lang) + '</option>';
-            });
-            sel.innerHTML = options;
-            sel.onchange = function() {
-                var v = sel.value;
-                fetchApi('/api/settings' + pinQuery(), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ presenter2DisplayId: v === 'window' ? null : Number(v) })
-                });
-            };
-        }
-
-        function updateTimer2PresenterButton(active) {
-            var btn = document.getElementById('btn-timer2-presenter');
-            if (!btn) return;
-            var lang = (currentSettings && currentSettings.language) || 'en';
-            var pt = lang === 'pt';
-            btn.textContent = active ? (pt ? 'FECHAR ECRÃ' : 'CLOSE DISPLAY') : (pt ? 'ABRIR ECRÃ' : 'OPEN DISPLAY');
-            btn.classList.toggle('active', !!active);
-        }
-
-        function toggleTimer2PresenterWindow() {
-            if (window.electronAPI) {
-                window.electronAPI.toggleTimer2Presenter().then(function(active) {
-                    updateTimer2PresenterButton(active);
-                });
-            } else {
-                window.open('/presenter.html?view=timer2', 'timer2presenter');
-            }
-        }
-
-        // keep the OPEN/CLOSE DISPLAY labels in sync with the real window state
-        if (window.electronAPI) {
-            window.electronAPI.onSyncPresenterStatus(function(active) {
-                updateSyncPresenterButton(active);
-            });
-            window.electronAPI.onTimer2PresenterStatus(function(active) {
-                updateTimer2PresenterButton(active);
-            });
-        }
 
         function toggleClock() {
             var cur = !!(currentSettings && currentSettings.showClock);
