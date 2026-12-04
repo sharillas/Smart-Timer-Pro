@@ -1007,7 +1007,7 @@ test('applyInternalSettings saves what is valid, ignores the PIN and tells what 
             const post = await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"timerY": 1}' });
             out.postStatus = post.status;
             console.log('RESULT ' + JSON.stringify(out));
-            process.exit(0);
+            setInterval(() => {}, 1000);
         })().catch((e) => { console.error(e); process.exit(1); });
     `;
     try {
@@ -1021,9 +1021,17 @@ test('applyInternalSettings saves what is valid, ignores the PIN and tells what 
             child.stdout.on('data', (d) => { out += d; });
             child.stderr.on('data', (d) => { err += d; });
             const timer = setTimeout(() => { child.kill(); reject(new Error('child timed out: ' + err)); }, 15000);
+            // the answer is the RESULT line; the parent ends the child itself, because on Windows
+            // process.exit() with open fetch sockets can abort libuv (exit code 3221226505)
+            child.stdout.on('data', () => {
+                if (!/^RESULT /m.test(out)) return;
+                clearTimeout(timer);
+                child.kill();
+                resolve(out);
+            });
             child.on('exit', (code) => {
                 clearTimeout(timer);
-                if (code === 0) resolve(out); else reject(new Error('child exited with ' + code + ': ' + err + out));
+                reject(new Error('child exited with ' + code + ' before answering: ' + err + out));
             });
         });
         const out = JSON.parse(stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice(7));
