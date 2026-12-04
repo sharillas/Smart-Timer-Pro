@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8').replace(/\r\n/g, '\n');
 const V301_IDS = require('./fixtures/ids-v3.0.1.json');
 
 // ids of v3.0.1 that the new operator window drops on purpose
@@ -740,7 +740,7 @@ function rawFormFor(h, baseline) {
 
 // the settings a fresh server answers with (the defaults of server.js, as the page receives them)
 function serverDefaults() {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
     const m = src.match(/\nlet settings = (\{[\s\S]*?\n\});/);
     assert.ok(m, 'expected "let settings = {...};" in server.js');
     const out = new Function('return ' + m[1] + ';')();
@@ -1070,7 +1070,7 @@ test('APPLY sends the difference; nothing in Settings saves on its own', () => {
 });
 
 test('the screenshot script posts no setting the server refuses', () => {
-    const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'capture-screenshots.js'), 'utf8');
+    const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'capture-screenshots.js'), 'utf8').replace(/\r\n/g, '\n');
     assert.doesNotMatch(src, /prestartLabel/, 'prestartLabel is not a setting any more');
 });
 

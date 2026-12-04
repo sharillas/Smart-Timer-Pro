@@ -13,7 +13,7 @@ const ROOT = path.join(__dirname, '..');
 // the keys of the default `settings` object, read from server.js as text (requiring server.js
 // would start the server)
 function defaultSettingKeys() {
-    const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
     const block = src.match(/^let settings = \{\n([\s\S]*?)^\};/m);
     assert.ok(block, 'expected a "let settings = {...};" object in server.js');
     const keys = [];
@@ -116,7 +116,7 @@ test('accepts the shapes the app sends', () => {
 });
 
 test('the defaults of server.js pass their own rules', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+    const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
     const block = src.match(/^let settings = (\{\n[\s\S]*?^\});/m);
     const defaults = new Function('return ' + block[1] + ';')();
     const r = validateSettingsPatch(defaults);
