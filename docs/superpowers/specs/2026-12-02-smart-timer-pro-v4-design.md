@@ -41,6 +41,7 @@ Rejeitadas: só rearrumar as settings atuais (não dá elementos próprios ao se
 4. Sync Externo nas Definições (teste de ligação com valores por aplicar).
 5. Saídas por timer (Display, Janela, Web Timer).
 6. Timer secundário completo (elementos de ecrã, mensagens com destino, ligar e desligar com bloqueio, nomes dos timers).
+   O Live Monitor ganha um seletor Principal / Secundário, para ver ao vivo o que sai em cada timer (pedido do utilizador a 2026-12-04; feito na fase 6 porque só aí o secundário tem fundo, logo, mensagens, barra e semáforo próprios).
 
 Cada fase termina com `npm test` a passar e verificação manual na app.
 
