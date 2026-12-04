@@ -7,6 +7,7 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png">
     <script src="/socket.io/socket.io.js"></script>
+    <script src="/js/timer-view.js"></script>
     <style>
         @font-face {
             font-family: 'Orbitron';
@@ -549,6 +550,7 @@
         #apply-status:empty { display: none; }
         #apply-status.is-ok { color: var(--green); }
         #apply-status.is-error { color: var(--red); }
+        #apply-status.is-warn { color: var(--amber); }
         /* Discard to the left, APPLY takes the rest of the row */
         .apply-actions { display: flex; gap: 8px; }
         .apply-actions .btn-ghost { flex: none; height: 44px; }
@@ -913,7 +915,7 @@
             <!-- LOWER PANELS: Presets, Agenda, Messages / Visual Presets, Event Logo, Live Monitor -->
             <div class="panels" id="panels">
                 <div class="card">
-                    <div class="card-header" data-i18n="custom_quick_presets">Custom Quick Presets</div>
+                    <div class="card-header"><span data-i18n="custom_quick_presets">Custom Quick Presets</span> <span id="preset-target" class="card-count"></span></div>
                     <div id="default-presets-grid" class="preset-grid"></div>
                     <div class="card-part">
                         <div class="card-header"><span data-i18n="custom_presets">Custom Presets</span> <span id="preset-count" class="card-count"></span></div>
@@ -1016,6 +1018,21 @@
                 </button>
                 <div class="set-section-body">
                     <div class="set-label" data-i18n="set_label_timer">Timer</div>
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_general">General</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="timer_on_label">Timer on</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-main-enabled" onchange="markSettingsDirty(this)">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="name_label">Name</span>
+                            <input type="text" id="set-main-name" class="setting-input wide" maxlength="24" data-i18n-ph="strip_main" oninput="markSettingsDirty(this)">
+                        </div>
+                        <p class="setting-hint" data-i18n="timer_on_hint">Switch off to hide the timer. A running timer, or one with an output open, stays on.</p>
+                    </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="true"><span class="set-group-title" data-i18n="grp_font_format">Font &amp; Format</span></h3>
                         <div class="setting-row">
@@ -1264,7 +1281,48 @@
                 </button>
                 <div class="set-section-body">
                     <div class="setting-group">
-                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_format">Format</span></h3>
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_general">General</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="timer_on_label">Timer on</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-timer2-enabled" onchange="markSettingsDirty(this)">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="name_label">Name</span>
+                            <input type="text" id="set-timer2-name" class="setting-input wide" maxlength="24" data-i18n-ph="second_timer" oninput="markSettingsDirty(this)">
+                        </div>
+                        <p class="setting-hint" data-i18n="timer_on_hint">Switch off to hide the timer. A running timer, or one with an output open, stays on.</p>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_font_format">Font &amp; Format</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Font Family</span>
+                            <select id="set-timer2-font" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="onTimer2FontChange(this)">
+                                <option value="'Courier New', monospace">Courier New (mono)</option>
+                                <option value="Arial, sans-serif">Arial</option>
+                                <option value="Helvetica, sans-serif">Helvetica</option>
+                                <option value="'Segoe UI', sans-serif">Segoe UI</option>
+                                <option value="Roboto, sans-serif">Roboto</option>
+                                <option value="Verdana, sans-serif">Verdana</option>
+                                <option value="Tahoma, sans-serif">Tahoma</option>
+                                <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                                <option value="Consolas, monospace">Consolas (mono)</option>
+                                <option value="Georgia, serif">Georgia</option>
+                                <option value="'Times New Roman', serif">Times New Roman</option>
+                                <option value="Impact, sans-serif">Impact</option>
+                                <option value="Orbitron, sans-serif">Orbitron (digital)</option>
+                                <option value="'Anton', sans-serif">Anton (moderno)</option>
+                                <option value="'Bebas Neue', sans-serif">Bebas Neue (moderno)</option>
+                                <option value="Montserrat, sans-serif">Montserrat (moderno)</option>
+                                <option value="custom">Custom...</option>
+                            </select>
+                        </div>
+                        <div class="setting-row hidden" id="custom-timer2-font-row">
+                            <span class="setting-label">Custom Font</span>
+                            <input type="text" id="set-timer2-font-custom" class="setting-input wide" placeholder="'My Font', monospace" onchange="markSettingsDirty(this)">
+                        </div>
                         <div class="setting-row">
                             <span class="setting-label">Show Seconds</span>
                             <label class="toggle-switch">
@@ -1280,7 +1338,7 @@
                             </label>
                         </div>
                     </div>
-                    <div class="setting-group">
+<div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_position_size">Position &amp; Size</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
@@ -1295,12 +1353,8 @@
                             <input type="number" id="set-timer2-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
-                    <div class="setting-group">
+<div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_colors">Colors</span></h3>
-                        <div class="setting-row">
-                            <span class="setting-label">Background</span>
-                            <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty(this)">
-                        </div>
                         <div class="setting-row">
                             <span class="setting-label">Normal</span>
                             <input type="color" id="set-timer2-color-normal" class="setting-input" onchange="markSettingsDirty(this)">
@@ -1318,6 +1372,89 @@
                             <input type="color" id="set-timer2-color-expired" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="background">Background</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Mode</span>
+                            <select id="set-timer2-bg-mode" class="setting-input" style="width:160px" onchange="onTimer2BgModeChange(this)">
+                                <option value="color">Color</option>
+                                <option value="transparent">Transparent (no bg)</option>
+                            </select>
+                        </div>
+                        <div class="setting-row" id="timer2-bg-color-row">
+                            <span class="setting-label">Background Color</span>
+                            <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty(this)">
+                        </div>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_logo">Logo</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Fit Mode</span>
+                            <select id="set-timer2-logo-fit" class="setting-input" style="width:140px" onchange="markSettingsDirty(this)">
+                                <option value="contain">Fit (contain)</option>
+                                <option value="cover">Fill (cover)</option>
+                                <option value="fill">Stretch (fill)</option>
+                            </select>
+                        </div>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_messages">Messages</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">Caption / Message Font</span>
+                            <select id="set-timer2-caption-font" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty(this)">
+                                <option value="'Anton', sans-serif">Anton (default)</option>
+                                <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
+                                <option value="Montserrat, sans-serif">Montserrat</option>
+                                <option value="Orbitron, sans-serif">Orbitron</option>
+                                <option value="same">Same as Timer</option>
+                            </select>
+                        </div>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_loading_bar">Loading Bar</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-timer2-bar-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-timer2-bar-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Width (%)</span>
+                            <input type="number" id="set-timer2-bar-width" class="setting-input num" min="5" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Height (px)</span>
+                            <input type="number" id="set-timer2-bar-height" class="setting-input num" min="4" max="60" onchange="markSettingsDirty(this)">
+                        </div>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_traffic_light">Traffic Light</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-timer2-semaforo-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-timer2-semaforo-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Size (px)</span>
+                            <input type="number" id="set-timer2-semaforo-size" class="setting-input num" min="20" max="120" onchange="markSettingsDirty(this)">
+                        </div>
+                    </div>
+<div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_clock">Clock</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label">X (%)</span>
+                            <input type="number" id="set-timer2-clock-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                        <div class="setting-row">
+                            <span class="setting-label">Y (%)</span>
+                            <input type="number" id="set-timer2-clock-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
+                        </div>
+                    </div>
                 </div>
             </section>
 
@@ -1327,6 +1464,17 @@
                     <span class="set-section-count"><span class="set-section-num"></span> <span data-i18n="set_groups">groups</span></span>
                 </button>
                 <div class="set-section-body">
+                    <div class="setting-group">
+                        <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_general">General</span></h3>
+                        <div class="setting-row">
+                            <span class="setting-label" data-i18n="timer_on_label">Timer on</span>
+                            <label class="toggle-switch">
+                                <input type="checkbox" id="set-sync-enabled" onchange="markSettingsDirty(this)">
+                                <span class="toggle-slider"></span>
+                            </label>
+                        </div>
+                        <p class="setting-hint" data-i18n="timer_on_hint">Switch off to hide the timer. A running timer, or one with an output open, stays on.</p>
+                    </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_sync_source">Active Source</span></h3>
                         <div class="custom-row" style="margin-bottom:10px">
@@ -1967,7 +2115,14 @@
                 ind_bar: 'Loading bar',
                 ind_semaforo: 'Semáforo',
                 ind_clock: 'Clock',
-                ind_flash: 'Flash'
+                ind_flash: 'Flash',
+                grp_general: 'General',
+                name_label: 'Name',
+                timer_on_label: 'Timer on',
+                timer_on_hint: 'Switch off to hide the timer. A running timer, or one with an output open, stays on.',
+                out_reopen: 'Reopen the output to apply the new background',
+                apply_timer_busy: 'Still on: {timer}. A timer that is running or has an output open cannot be switched off. Stop it and close its outputs first.',
+                apply_rejected_busy: 'Not applied. {timer} is running and cannot be switched off. Stop it first.'
             },
             pt: {
                 settings: 'DEFINIÇÕES',
@@ -2148,7 +2303,14 @@
                 ind_bar: 'Loading bar',
                 ind_semaforo: 'Semáforo',
                 ind_clock: 'Relógio',
-                ind_flash: 'Flash'
+                ind_flash: 'Flash',
+                grp_general: 'Geral',
+                name_label: 'Nome',
+                timer_on_label: 'Timer ligado',
+                timer_on_hint: 'Desligue para esconder o timer. Um timer a correr, ou com uma saída aberta, fica ligado.',
+                out_reopen: 'Reabra a saída para aplicar o novo fundo',
+                apply_timer_busy: 'Continua ligado: {timer}. Um timer a correr, ou com uma saída aberta, não pode ser desligado. Pare-o e feche as saídas primeiro.',
+                apply_rejected_busy: 'Não aplicado. {timer} está a correr e não pode ser desligado. Pare-o primeiro.'
             }
         };
 
@@ -2168,6 +2330,7 @@
             document.querySelectorAll('[data-i18n-label]').forEach(function(el) {
                 el.setAttribute('aria-label', t(el.getAttribute('data-i18n-label')));
             });
+            renderTimerVisibility(currentSettings);
             updatePinControls();
             renderApplyBar();
             renderAudioRows();
@@ -2594,11 +2757,30 @@
             { id: 'set-timer2-x', key: 'timer2X', kind: 'number', min: 0, max: 100 },
             { id: 'set-timer2-y', key: 'timer2Y', kind: 'number', min: 0, max: 100 },
             { id: 'set-timer2-size', key: 'timer2Size', kind: 'number', min: 4, max: 40 },
+            { id: 'set-timer2-font', key: 'timer2FontFamily', kind: 'select', other: 'custom' },
+            { id: 'set-timer2-font-custom', key: 'timer2FontFamily', kind: 'text', replaces: 'custom', required: true },
+            { id: 'set-timer2-bg-mode', key: 'timer2BgMode', kind: 'select', values: ['color', 'transparent'] },
             { id: 'set-timer2-bg', key: 'timer2BgColor', kind: 'color' },
+            { id: 'set-timer2-logo-fit', key: 'timer2LogoFit', kind: 'select', values: ['contain', 'cover', 'fill'] },
+            { id: 'set-timer2-caption-font', key: 'timer2CaptionFont', kind: 'select', sameAs: 'timer2FontFamily' },
+            { id: 'set-timer2-bar-x', key: 'timer2BarX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-bar-y', key: 'timer2BarY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-bar-width', key: 'timer2BarWidth', kind: 'number', min: 5, max: 100 },
+            { id: 'set-timer2-bar-height', key: 'timer2BarHeight', kind: 'number', min: 4, max: 60 },
+            { id: 'set-timer2-semaforo-x', key: 'timer2SemaforoX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-semaforo-y', key: 'timer2SemaforoY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-semaforo-size', key: 'timer2SemaforoSize', kind: 'number', min: 20, max: 120 },
+            { id: 'set-timer2-clock-x', key: 'timer2ClockX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-clock-y', key: 'timer2ClockY', kind: 'number', min: 0, max: 100 },
             { id: 'set-timer2-color-normal', key: 'timer2ColorNormal', kind: 'color' },
             { id: 'set-timer2-color-warning', key: 'timer2ColorWarning', kind: 'color' },
             { id: 'set-timer2-color-danger', key: 'timer2ColorDanger', kind: 'color' },
             { id: 'set-timer2-color-expired', key: 'timer2ColorExpired', kind: 'color' },
+            { id: 'set-main-enabled', key: 'mainTimerEnabled', kind: 'checkbox' },
+            { id: 'set-main-name', key: 'mainTimerName', kind: 'text', maxLength: 24 },
+            { id: 'set-timer2-enabled', key: 'timer2Enabled', kind: 'checkbox' },
+            { id: 'set-timer2-name', key: 'timer2Name', kind: 'text', maxLength: 24 },
+            { id: 'set-sync-enabled', key: 'syncEnabled', kind: 'checkbox' },
             { id: 'set-language', key: 'language', kind: 'select', values: ['en', 'pt'] },
             { id: 'set-presenter-display', key: 'presenterDisplayId', kind: 'select', numeric: true },
             { id: 'set-auto-presenter', key: 'autoOpenPresenter', kind: 'checkbox' },
@@ -2830,6 +3012,51 @@
             return next;
         }
 
+        // --- on/off switches: a timer that runs, or that has an output open, cannot be switched off ---
+        var ENABLED_KEYS = { main: 'mainTimerEnabled', timer2: 'timer2Enabled', sync: 'syncEnabled' };
+        var TIMER_FALLBACK_KEYS = { main: 'strip_main', timer2: 'second_timer', sync: 'strip_sync' };
+        var REOPEN_KEYS = { main: 'bgMode', timer2: 'timer2BgMode' };
+
+        // enabledChanges: timer ('main' | 'timer2' | 'sync') -> the new value of its switch
+        // -> the timers among them that are being switched off while they run or have a Display or Window open
+        function busyTimers(enabledChanges, lastState, outputStatus) {
+            var busy = [];
+            Object.keys(ENABLED_KEYS).forEach(function(timer) {
+                if (!enabledChanges || enabledChanges[timer] !== false) return;
+                var running = false;
+                if (lastState) {
+                    var state = timer === 'main' ? lastState : lastState[timer === 'sync' ? 'syncTimer' : 'timer2'];
+                    running = !!state && state.isRunning === true;
+                }
+                var out = outputStatus && outputStatus[timer];
+                if (running || (out && (out.display || out.window))) busy.push(timer);
+            });
+            return busy;
+        }
+
+        // patch: the settings APPLY is about to send -> { patch: the same without the blocked switches, blocked: [timer] }
+        function applyEnabledGuard(patch, lastState, outputStatus) {
+            var changes = {};
+            Object.keys(ENABLED_KEYS).forEach(function(timer) {
+                if (Object.prototype.hasOwnProperty.call(patch, ENABLED_KEYS[timer])) changes[timer] = patch[ENABLED_KEYS[timer]];
+            });
+            var blocked = busyTimers(changes, lastState, outputStatus);
+            var kept = {};
+            Object.keys(patch).forEach(function(key) {
+                var dropped = blocked.some(function(timer) { return ENABLED_KEYS[timer] === key; });
+                if (!dropped) kept[key] = patch[key];
+            });
+            return { patch: kept, blocked: blocked };
+        }
+
+        // The timers whose open output keeps the old background: the output reads bgMode once, when it opens.
+        function reopenTimers(patch, outputStatus) {
+            return Object.keys(REOPEN_KEYS).filter(function(timer) {
+                var out = outputStatus && outputStatus[timer];
+                return Object.prototype.hasOwnProperty.call(patch, REOPEN_KEYS[timer]) && !!out && !!(out.display || out.window);
+            });
+        }
+
         var settingsBaseline = null;    // the settings of the form as the server last sent them
         var settingsTouched = {};       // key -> true: the operator changed it and has not applied it
         var pinChange = null;           // null, or { value }: a new PIN waiting for APPLY ('' removes the PIN)
@@ -2873,6 +3100,10 @@
             document.getElementById('custom-font-row').classList.toggle('hidden', !customFont);
             var transparent = document.getElementById('set-bg-mode').value === 'transparent';
             document.getElementById('bg-color-row').classList.toggle('hidden', transparent);
+            var customFont2 = document.getElementById('set-timer2-font').value === 'custom';
+            document.getElementById('custom-timer2-font-row').classList.toggle('hidden', !customFont2);
+            var transparent2 = document.getElementById('set-timer2-bg-mode').value === 'transparent';
+            document.getElementById('timer2-bg-color-row').classList.toggle('hidden', transparent2);
         }
 
         // puts values in the fields; the fields of the keys in keep are left as the operator has them
@@ -2914,6 +3145,45 @@
             if (!st) return;
             st.textContent = text;
             st.className = kind ? 'is-' + kind : '';
+        }
+
+        // what the operator calls a timer: its own name, else the default one in the language of the page
+        function timerLabel(which) {
+            var key = TIMER_FALLBACK_KEYS[which];
+            return key ? TimerView.timerDisplayName(currentSettings, which, t(key)) : String(which);
+        }
+
+        // a switch that could not be turned off goes back on and is no longer a change
+        function putSwitchesBack(timers) {
+            timers.forEach(function(timer) {
+                var key = ENABLED_KEYS[timer];
+                var el = key ? document.getElementById('set-' + timer + '-enabled') : null;
+                if (!el) return;
+                el.checked = settingsBaseline[key] !== false;
+                delete settingsTouched[key];
+            });
+        }
+
+        // The strips follow the switches and the names. A custom name has no data-i18n, so translating the
+        // page cannot overwrite it; an empty name goes back to the default text and its key.
+        function renderTimerVisibility(settings) {
+            Object.keys(TIMER_FALLBACK_KEYS).forEach(function(which) {
+                var strip = document.getElementById('strip-' + which);
+                if (!strip) return;
+                strip.classList.toggle('hidden', !TimerView.timerEnabled(settings, which));
+                var el = strip.querySelector('.strip-name');
+                if (!el) return;
+                var name = TimerView.timerDisplayName(settings, which, '');
+                if (name) {
+                    el.removeAttribute('data-i18n');
+                    el.textContent = name;
+                } else {
+                    el.setAttribute('data-i18n', TIMER_FALLBACK_KEYS[which]);
+                    el.textContent = t(TIMER_FALLBACK_KEYS[which]);
+                }
+            });
+            var target = document.getElementById('preset-target');
+            if (target) target.textContent = TimerView.timerDisplayName(settings, 'main', t(TIMER_FALLBACK_KEYS.main));
         }
 
         // the change count and the two buttons; they are disabled while there is nothing to apply
@@ -2987,6 +3257,16 @@
         }
 
         function onBgModeChange(el) {
+            syncSettingsRows();
+            markSettingsDirty(el);
+        }
+
+        function onTimer2FontChange(el) {
+            syncSettingsRows();
+            markSettingsDirty(el);
+        }
+
+        function onTimer2BgModeChange(el) {
             syncSettingsRows();
             markSettingsDirty(el);
         }
@@ -3124,6 +3404,12 @@
 
         // the server refused (400 invalid_settings): everything stays pending and the reasons are shown
         function settingsRejected(body) {
+            // the timer runs (the page did not know): the switch goes back on, the rest stays pending
+            if (body && body.error === 'timer_busy') {
+                putSwitchesBack([body.timer]);
+                setApplyStatus(t('apply_rejected_busy').replace('{timer}', timerLabel(body.timer)), 'warn');
+                return;
+            }
             var details = body && body.details && body.details.length ? body.details : [];
             setApplyStatus(t('apply_rejected').replace('{details}', details.join('; ')), 'error');
             for (var i = 0; i < details.length; i++) {
@@ -3152,10 +3438,26 @@
                 return;
             }
             var patch = diffSettings(settingsBaseline, form.values);
+            // a timer that runs or has an output open stays on: its switch goes back and the rest is sent
+            var guard = applyEnabledGuard(patch, lastState, outputStatus);
+            patch = guard.patch;
+            var notes = [];
+            if (guard.blocked.length) {
+                putSwitchesBack(guard.blocked);
+                notes.push(t('apply_timer_busy').replace('{timer}', guard.blocked.map(timerLabel).join(', ')));
+            }
+            var reopen = reopenTimers(patch, outputStatus);
+            if (reopen.length) notes.push(t('out_reopen'));
             var pinSent = pinChange;
             if (pinSent) patch.apiPin = pinSent.value;
             var sendsSettings = Object.keys(patch).length > 0;
-            if (!sendsSettings && !Object.keys(stagedAudio).length) return;
+            if (!sendsSettings && !Object.keys(stagedAudio).length) {
+                if (guard.blocked.length) {
+                    setApplyStatus(notes[0], 'warn');
+                    refreshSettingsPending();
+                }
+                return;
+            }
             var seenAtSend = settingsUpdatesSeen;
             settingsApplying = true;
             setApplyStatus('', '');
@@ -3181,11 +3483,12 @@
                 setApplyStatus(t('apply_offline'), 'error');
                 return false;
             });
-            settingsSent.then(function(accepted) {
+            return settingsSent.then(function(accepted) {
                 if (!accepted) return;
                 return flushStagedAudio().then(function(failed) {
                     if (!failed.length) {
-                        setApplyStatus(t('applied'), 'ok');
+                        // what the operator still has to do is told after "applied"
+                        setApplyStatus([t('applied')].concat(notes).join(' '), notes.length ? 'warn' : 'ok');
                         return;
                     }
                     var names = failed.map(function(type) { return t('audio_' + type); });
@@ -4204,6 +4507,7 @@
             settingsUpdatesSeen++;
             currentSettings = s;
             populateSettingsForm(s);
+            renderTimerVisibility(s);
             renderCustomPresets(s.customPresets);
             renderDefaultPresets(s.defaultPresets);
             updateIndicatorButtons(s.statusIndicator);

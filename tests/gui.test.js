@@ -278,6 +278,7 @@ const SECTION_CONTENT = {
             'set-bar-x', 'set-bar-y', 'set-bar-width', 'set-bar-height',
             'set-semaforo-x', 'set-semaforo-y', 'set-semaforo-size',
             'set-clock-x', 'set-clock-y',
+            'set-main-name', 'set-main-enabled',
         ],
         calls: ["clearAudio('end')", "clearAudio('warning')", "clearAudio('danger')"],
     },
@@ -287,6 +288,13 @@ const SECTION_CONTENT = {
             'set-timer2-x', 'set-timer2-y', 'set-timer2-size',
             'set-timer2-bg', 'set-timer2-color-normal', 'set-timer2-color-warning',
             'set-timer2-color-danger', 'set-timer2-color-expired',
+            // phase 6: switch and name, font, background, logo, messages, loading bar, traffic light, clock
+            'set-timer2-enabled', 'set-timer2-name',
+            'set-timer2-font', 'custom-timer2-font-row', 'set-timer2-font-custom',
+            'set-timer2-bg-mode', 'timer2-bg-color-row', 'set-timer2-logo-fit', 'set-timer2-caption-font',
+            'set-timer2-bar-x', 'set-timer2-bar-y', 'set-timer2-bar-width', 'set-timer2-bar-height',
+            'set-timer2-semaforo-x', 'set-timer2-semaforo-y', 'set-timer2-semaforo-size',
+            'set-timer2-clock-x', 'set-timer2-clock-y',
         ],
         calls: [],
     },
@@ -297,6 +305,7 @@ const SECTION_CONTENT = {
             'sync-pixera-fields', 'sync-pixera-host', 'sync-pixera-port', 'sync-pixera-timeline', 'sync-pixera-framing',
             'sync-http-fields', 'sync-http-url', 'sync-http-path', 'sync-http-duration',
             'sync-osc-fields', 'sync-osc-port', 'sync-osc-address', 'sync-osc-mode', 'sync-duration',
+            'set-sync-enabled',
         ],
         calls: ['syncTest()'],
     },
@@ -897,9 +906,9 @@ test('every settings field in the form is listed in SETTINGS_FIELDS', () => {
         assert.ok(kinds.includes(f.kind), f.id + ' has a known kind');
         assert.strictEqual(typeof f.key, 'string', f.id + ' names its setting');
     }
-    // every set-* and hotkey-* id of the three sections that go through APPLY, except the PIN (handled apart)
+    // every set-* and hotkey-* id of the sections that go through APPLY, except the PIN (handled apart)
     const inForm = [];
-    for (const sec of ['main', 'second', 'system']) {
+    for (const sec of ['main', 'second', 'sync', 'system']) {
         const re = /\sid="((?:set|hotkey)-[^"]+)"/g;
         const markup = sectionMarkup(sec);
         let m;
@@ -1870,4 +1879,408 @@ test('a monitor plugged in after the app started enables the Display button with
     await tick();
     assert.strictEqual(h.els['out-main-display'].disabled, true, 'and it goes away again when unplugged');
     assert.strictEqual(h.spies.pending, 0, 'pending Settings are not touched');
+});
+
+// --- phase 6: Second Timer settings, on/off switches with the busy lock, timer names ---
+
+const TimerView = require('../public/js/timer-view.js');
+
+// every field the second timer, the names and the switches add: id -> [key, kind]
+const PHASE6_FIELDS = {
+    'set-main-name': ['mainTimerName', 'text'],
+    'set-main-enabled': ['mainTimerEnabled', 'checkbox'],
+    'set-timer2-name': ['timer2Name', 'text'],
+    'set-timer2-enabled': ['timer2Enabled', 'checkbox'],
+    'set-sync-enabled': ['syncEnabled', 'checkbox'],
+    'set-timer2-font': ['timer2FontFamily', 'select'],
+    'set-timer2-font-custom': ['timer2FontFamily', 'text'],
+    'set-timer2-caption-font': ['timer2CaptionFont', 'select'],
+    'set-timer2-bg': ['timer2BgColor', 'color'],
+    'set-timer2-bg-mode': ['timer2BgMode', 'select'],
+    'set-timer2-logo-fit': ['timer2LogoFit', 'select'],
+    'set-timer2-bar-x': ['timer2BarX', 'number'],
+    'set-timer2-bar-y': ['timer2BarY', 'number'],
+    'set-timer2-bar-width': ['timer2BarWidth', 'number'],
+    'set-timer2-bar-height': ['timer2BarHeight', 'number'],
+    'set-timer2-semaforo-x': ['timer2SemaforoX', 'number'],
+    'set-timer2-semaforo-y': ['timer2SemaforoY', 'number'],
+    'set-timer2-semaforo-size': ['timer2SemaforoSize', 'number'],
+    'set-timer2-clock-x': ['timer2ClockX', 'number'],
+    'set-timer2-clock-y': ['timer2ClockY', 'number'],
+};
+
+test('SETTINGS_FIELDS has a field for every new key with the limits of the schema', () => {
+    const { SETTINGS_FIELDS } = settingsHelpers();
+    for (const id of Object.keys(PHASE6_FIELDS)) {
+        const [key, kind] = PHASE6_FIELDS[id];
+        const f = fieldById(SETTINGS_FIELDS, id);
+        const rule = SETTINGS_SCHEMA[key];
+        assert.ok(rule, 'the server knows ' + key);
+        assert.strictEqual(f.key, key, 'key of ' + id);
+        assert.strictEqual(f.kind, kind, 'kind of ' + id);
+        if (kind === 'number') {
+            assert.strictEqual(f.min, rule.min, 'min of ' + id);
+            assert.strictEqual(f.max, rule.max, 'max of ' + id);
+        }
+        if (id.endsWith('-name')) assert.strictEqual(f.maxLength, rule.maxLength, 'a name takes ' + rule.maxLength + ' characters');
+    }
+    assert.strictEqual(SETTINGS_SCHEMA.mainTimerName.maxLength, 24);
+    assert.deepStrictEqual(fieldById(SETTINGS_FIELDS, 'set-timer2-bg-mode').values, ['color', 'transparent']);
+    assert.deepStrictEqual(fieldById(SETTINGS_FIELDS, 'set-timer2-logo-fit').values, ['contain', 'cover', 'fill']);
+    // the font works like the one of the main timer: a custom text replaces the select
+    assert.strictEqual(fieldById(SETTINGS_FIELDS, 'set-timer2-font').other, 'custom');
+    assert.strictEqual(fieldById(SETTINGS_FIELDS, 'set-timer2-font-custom').replaces, 'custom');
+    assert.strictEqual(fieldById(SETTINGS_FIELDS, 'set-timer2-caption-font').sameAs, 'timer2FontFamily');
+    // the name is not required: an empty name means "the default name"
+    assert.ok(!fieldById(SETTINGS_FIELDS, 'set-timer2-name').required);
+    // the Second Timer background colour lives in the Background group now
+    const second = sectionMarkup('second');
+    const bg = second.slice(second.indexOf('data-i18n="background"'));
+    assert.ok(bg.indexOf(' id="set-timer2-bg"') > 0 && bg.indexOf(' id="set-timer2-bg"') < bg.indexOf('data-i18n="grp_logo"'),
+        'set-timer2-bg sits in the Background group');
+    // new fields wait for APPLY like the others: no inline handler other than the marking one
+    for (const id of Object.keys(PHASE6_FIELDS)) {
+        const tag = html.match(new RegExp('<(?:input|select)\\b[^>]*\\sid="' + id + '"[^>]*>'))[0];
+        assert.match(tag, /onchange="(markSettingsDirty|onFontChange|onBgModeChange|onTimer2FontChange|onTimer2BgModeChange)\(this\)"|oninput="markSettingsDirty\(this\)"/, id + ' marks itself pending');
+        assert.doesNotMatch(tag, /fetch|api\(/, id + ' posts nothing');
+    }
+    assert.match(html.match(/<input\b[^>]*\sid="set-main-name"[^>]*>/)[0], /maxlength="24"/, 'the name input stops at 24');
+    assert.match(html.match(/<input\b[^>]*\sid="set-timer2-name"[^>]*>/)[0], /maxlength="24"/);
+});
+
+test('the Second Timer section has the groups of the Main section with the same i18n keys', () => {
+    const second = sectionMarkup('second');
+    const main = sectionMarkup('main');
+    for (const key of ['background', 'grp_logo', 'grp_messages', 'grp_loading_bar', 'grp_traffic_light', 'grp_clock']) {
+        assert.ok(main.includes('data-i18n="' + key + '"'), 'main has ' + key);
+        assert.ok(second.includes('data-i18n="' + key + '"'), 'second has ' + key);
+    }
+    assert.ok(second.includes('data-i18n="grp_general"') && main.includes('data-i18n="grp_general"'), 'both have a General group');
+    assert.ok(sectionMarkup('sync').includes(' id="set-sync-enabled"'), 'the sync section has its switch');
+    // the page loads the shared module before its own script
+    assert.ok(html.indexOf('<script src="/js/timer-view.js"></script>') > 0, 'timer-view.js is loaded');
+    assert.ok(html.indexOf('<script src="/js/timer-view.js"></script>') < html.indexOf('<script>'), 'and before the inline script');
+    // the preset heading names the timer the presets act on
+    assert.match(html, /<div class="card-header"><span data-i18n="custom_quick_presets">[^<]*<\/span> <span id="preset-target" class="card-count"><\/span><\/div>/);
+});
+
+// like pageFunctions, with the one-line constants of the page they read
+function pageFunctionsWith(vars, ...names) {
+    const code = vars.map(pageVarLine).concat(names.map(pageFunctionSource)).join('\n');
+    return new Function(code + '\nreturn { ' + names.join(', ') + ' };')();
+}
+
+const idleState = () => ({ isRunning: false, timer2: { isRunning: false }, syncTimer: { isRunning: false } });
+
+test('busyTimers names a running timer and one with an output open, and ignores the rest', () => {
+    const { busyTimers } = pageFunctionsWith(['ENABLED_KEYS'], 'busyTimers');
+    const none = noMonitors();
+    // nothing is switched off: nothing is busy, even while everything runs
+    const running = { isRunning: true, timer2: { isRunning: true }, syncTimer: { isRunning: true } };
+    assert.deepStrictEqual(busyTimers({}, running, none), []);
+    assert.deepStrictEqual(busyTimers({ main: true, timer2: true, sync: true }, running, none), [], 'switching on is always allowed');
+    // running
+    assert.deepStrictEqual(busyTimers({ main: false }, running, none), ['main']);
+    assert.deepStrictEqual(busyTimers({ timer2: false }, { isRunning: false, timer2: { isRunning: true }, syncTimer: {} }, none), ['timer2']);
+    assert.deepStrictEqual(busyTimers({ sync: false }, { isRunning: false, timer2: {}, syncTimer: { isRunning: true } }, none), ['sync']);
+    // idle and closed: free to go
+    assert.deepStrictEqual(busyTimers({ main: false, timer2: false, sync: false }, idleState(), none), []);
+    // an output open (Display or Window) keeps the timer, whatever it does
+    const out = noMonitors();
+    out.timer2.display = true;
+    out.sync.window = true;
+    assert.deepStrictEqual(busyTimers({ main: false, timer2: false, sync: false }, idleState(), out), ['timer2', 'sync']);
+    // only the timers being switched off are looked at
+    assert.deepStrictEqual(busyTimers({ sync: false }, idleState(), out), ['sync']);
+    assert.deepStrictEqual(busyTimers({ timer2: true }, idleState(), out), []);
+    // no state yet, no status yet: nothing blocks, nothing throws
+    assert.deepStrictEqual(busyTimers({ main: false }, null, undefined), []);
+    assert.deepStrictEqual(busyTimers({ timer2: false }, {}, null), []);
+});
+
+test('applyEnabledGuard keeps every other change and only drops the blocked switch', () => {
+    const { applyEnabledGuard } = pageFunctionsWith(['ENABLED_KEYS'], 'busyTimers', 'applyEnabledGuard');
+    const running = { isRunning: false, timer2: { isRunning: true }, syncTimer: { isRunning: false } };
+    const patch = { timer2Enabled: false, syncEnabled: false, mainTimerName: 'A', timer2Size: 20 };
+    const r = applyEnabledGuard(patch, running, noMonitors());
+    assert.deepStrictEqual(r.blocked, ['timer2']);
+    assert.deepStrictEqual(r.patch, { syncEnabled: false, mainTimerName: 'A', timer2Size: 20 });
+    assert.deepStrictEqual(patch, { timer2Enabled: false, syncEnabled: false, mainTimerName: 'A', timer2Size: 20 }, 'the patch it was given is not changed');
+    // nothing blocked: the same changes, nothing listed
+    const free = applyEnabledGuard({ timer2Enabled: true, mainTimerName: 'A' }, running, noMonitors());
+    assert.deepStrictEqual(free, { patch: { timer2Enabled: true, mainTimerName: 'A' }, blocked: [] });
+    // every switch can be blocked at once
+    const all = { isRunning: true, timer2: { isRunning: true }, syncTimer: { isRunning: true } };
+    const allOff = applyEnabledGuard({ mainTimerEnabled: false, timer2Enabled: false, syncEnabled: false }, all, noMonitors());
+    assert.deepStrictEqual(allOff, { patch: {}, blocked: ['main', 'timer2', 'sync'] });
+});
+
+// the page around APPLY: real settings helpers and real applySettings/settingsRejected, fakes for the rest
+const APPLY_FUNCTIONS = [
+    'sameSettingValue', 'parseSettingsField', 'diffSettings', 'settingsBaselineFrom', 'touchedSettingKeys', 'settingsFormValues',
+    'settingsFieldById', 'readSettingsRaw', 'readSettingsForm', 'setApplyStatus', 'busyTimers', 'applyEnabledGuard', 'reopenTimers',
+    'timerLabel', 'putSwitchesBack', 'settingsApplied', 'settingsRejected', 'applySettings', 't',
+];
+
+function applyHarness(opts) {
+    const o = Object.assign({
+        form: {}, touched: [], settings: {}, lastState: idleState(), outputStatus: noMonitors(), answer: null, lang: 'en',
+    }, opts);
+    const I18N = i18nTable();
+    const fields = inlineScript().match(/\n        var SETTINGS_FIELDS = (\[[\s\S]*?\n        \]);/)[1];
+    const els = { 'apply-status': { textContent: '', className: '' } };
+    for (const id of Object.keys(o.form)) {
+        const v = o.form[id];
+        els[id] = typeof v === 'boolean' ? { checked: v, dataset: {} } : { value: v, dataset: {} };
+    }
+    const doc = { getElementById: (id) => els[id] || null };
+    const fetched = [];
+    const fetchApi = (url, init) => {
+        fetched.push({ url, init });
+        if (o.answer) return o.answer(init && init.body ? JSON.parse(init.body) : {});
+        const saved = Object.assign(serverDefaults(), o.settings, JSON.parse(init.body));
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(saved) });
+    };
+    const code = [
+        'var SETTINGS_FIELDS = ' + fields + ';',
+        'var I18N = I18NRef;',
+        'var currentSettings = Object.assign(serverDefaults, settingsRef); currentSettings.language = lang;',
+        'var settingsBaseline = settingsBaselineFrom(currentSettings);',
+        'var settingsTouched = {}; touchedRef.forEach(function(k) { settingsTouched[k] = true; });',
+        'var lastState = lastStateRef; var outputStatus = outputStatusRef;',
+        'var pinChange = null; var apiPin = ""; var stagedAudio = {}; var settingsApplying = false; var settingsUpdatesSeen = 0;',
+        pageVarLine('ENABLED_KEYS'), pageVarLine('TIMER_FALLBACK_KEYS'), pageVarLine('REOPEN_KEYS'),
+        'function pinQuery() { return ""; }',
+        'function renderApplyBar() {} function refreshSettingsPending() { refreshed++; } function renderAudioRows() {}',
+        'function updatePinControls() {} function applyLanguage() {} function populateSettingsForm() {} function focusSettingsField() {}',
+        'function settingsFieldName() { return "x"; } function settingsErrorText() { return "x"; }',
+        'function flushStagedAudio() { return Promise.resolve([]); }',
+        'var refreshed = 0;',
+        APPLY_FUNCTIONS.map(pageFunctionSource).join('\n'),
+        'return { applySettings: applySettings, settingsRejected: settingsRejected, reopenTimers: reopenTimers, timerLabel: timerLabel,',
+        'touched: function() { return Object.keys(settingsTouched).sort(); }, applying: function() { return settingsApplying; } };',
+    ].join('\n');
+    const fn = new Function('document', 'fetchApi', 'localStorage', 'TimerView', 'I18NRef', 'serverDefaults', 'settingsRef', 'touchedRef',
+        'lastStateRef', 'outputStatusRef', 'lang', code);
+    const page = fn(doc, fetchApi, { setItem() {}, removeItem() {} }, TimerView, I18N, serverDefaults(), o.settings, o.touched,
+        o.lastState, o.outputStatus, o.lang);
+    return { page, els, fetched, status: () => els['apply-status'], I18N };
+}
+
+const okAnswer = (body) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) });
+
+test('Apply puts a blocked switch back on and says which timer', async () => {
+    const h = applyHarness({
+        settings: { timer2Name: 'Stage B' },
+        form: { 'set-timer2-enabled': false, 'set-main-name': 'Keynote' },
+        touched: ['timer2Enabled', 'mainTimerName'],
+        lastState: { isRunning: false, timer2: { isRunning: true }, syncTimer: { isRunning: false } },
+    });
+    await h.page.applySettings();
+    assert.strictEqual(h.fetched.length, 1, 'the other change is still sent');
+    assert.deepStrictEqual(JSON.parse(h.fetched[0].init.body), { mainTimerName: 'Keynote' }, 'no timer2Enabled in the body');
+    assert.match(h.status().textContent, /Stage B/, 'the warning names the timer by its name');
+    assert.match(h.status().className, /is-warn/);
+    assert.strictEqual(h.els['set-timer2-enabled'].checked, true, 'the switch is on again');
+    assert.deepStrictEqual(h.page.touched(), ['mainTimerName'], 'the blocked switch is no longer a change');
+    assert.strictEqual(h.page.applying(), false);
+
+    // only the blocked switch: nothing is sent, the warning still shows (default name, then PT)
+    const only = applyHarness({
+        form: { 'set-timer2-enabled': false }, touched: ['timer2Enabled'],
+        lastState: { isRunning: false, timer2: { isRunning: true }, syncTimer: {} },
+    });
+    await only.page.applySettings();
+    assert.strictEqual(only.fetched.length, 0, 'nothing to send');
+    assert.match(only.status().textContent, /Second Timer/);
+    assert.strictEqual(only.els['set-timer2-enabled'].checked, true);
+    const pt = applyHarness({
+        lang: 'pt', form: { 'set-sync-enabled': false }, touched: ['syncEnabled'],
+    });
+    await pt.page.applySettings();
+    assert.strictEqual(pt.fetched.length, 1, 'an idle timer with no output is switched off');
+
+    // an output open is as good as running
+    const out = noMonitors();
+    out.sync.window = true;
+    const win = applyHarness({ lang: 'pt', form: { 'set-sync-enabled': false }, touched: ['syncEnabled'], outputStatus: out });
+    await win.page.applySettings();
+    assert.strictEqual(win.fetched.length, 0);
+    assert.match(win.status().textContent, /Sync Externo/, 'the PT name of the timer');
+    assert.strictEqual(win.els['set-sync-enabled'].checked, true);
+    assert.ok(win.status().textContent !== h.status().textContent);
+});
+
+test('a server timer_busy answer is shown with the timer name', async () => {
+    // the page thought it was free (stale state); the server says it runs
+    const h = applyHarness({
+        settings: { timer2Name: 'Stage B' },
+        form: { 'set-timer2-enabled': false, 'set-main-name': 'Keynote' },
+        touched: ['timer2Enabled', 'mainTimerName'],
+        answer: () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: 'timer_busy', timer: 'timer2' }) }),
+    });
+    await h.page.applySettings();
+    assert.strictEqual(h.fetched.length, 1);
+    assert.match(h.status().textContent, /Stage B/);
+    assert.match(h.status().textContent, /^Not applied/, 'the server refused everything');
+    assert.match(h.status().className, /is-warn/);
+    assert.strictEqual(h.els['set-timer2-enabled'].checked, true, 'the switch is back on');
+    assert.deepStrictEqual(h.page.touched(), ['mainTimerName'], 'the other change stays pending');
+    // invalid_settings still works as before
+    const bad = applyHarness({
+        form: { 'set-main-name': 'x' }, touched: ['mainTimerName'],
+        answer: () => Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: 'invalid_settings', details: ['invalid value for mainTimerName: too long'] }) }),
+    });
+    await bad.page.applySettings();
+    assert.match(bad.status().textContent, /The server refused: invalid value for mainTimerName/);
+    assert.match(bad.status().className, /is-error/);
+    // an unknown timer in the answer does not throw and still says it is busy
+    const odd = applyHarness({});
+    odd.page.settingsRejected({ error: 'timer_busy', timer: 'nope' });
+    assert.match(odd.status().className, /is-warn/);
+});
+
+test('the reopen notice appears only when the output of that timer is open', async () => {
+    const { reopenTimers } = pageFunctionsWith(['REOPEN_KEYS'], 'reopenTimers');
+    const none = noMonitors();
+    const mainOpen = noMonitors();
+    mainOpen.main.window = true;
+    const t2Open = noMonitors();
+    t2Open.timer2.display = true;
+    assert.deepStrictEqual(reopenTimers({ bgMode: 'transparent' }, none), []);
+    assert.deepStrictEqual(reopenTimers({ bgMode: 'transparent' }, mainOpen), ['main']);
+    assert.deepStrictEqual(reopenTimers({ bgMode: 'transparent' }, t2Open), [], 'the other timer is not affected');
+    assert.deepStrictEqual(reopenTimers({ timer2BgMode: 'transparent' }, t2Open), ['timer2']);
+    assert.deepStrictEqual(reopenTimers({ timer2BgMode: 'transparent' }, mainOpen), []);
+    assert.deepStrictEqual(reopenTimers({ bgColor: '#ffffff', timerX: 10 }, mainOpen), [], 'other changes need no reopening');
+    assert.deepStrictEqual(reopenTimers({ bgMode: 'color', timer2BgMode: 'color' }, { main: { display: true }, timer2: { window: true }, sync: {} }), ['main', 'timer2']);
+    assert.deepStrictEqual(reopenTimers({ bgMode: 'color' }, undefined), []);
+
+    // through Apply: the notice is added to APPLIED, only for an open output
+    const open = applyHarness({ form: { 'set-bg-mode': 'transparent' }, touched: ['bgMode'], outputStatus: mainOpen });
+    await open.page.applySettings();
+    const I18N = open.I18N;
+    assert.strictEqual(I18N.en.out_reopen, 'Reopen the output to apply the new background');
+    assert.ok(open.status().textContent.includes(I18N.en.applied), 'it still says applied');
+    assert.ok(open.status().textContent.includes(I18N.en.out_reopen), 'and asks to reopen');
+    const closed = applyHarness({ form: { 'set-bg-mode': 'transparent' }, touched: ['bgMode'] });
+    await closed.page.applySettings();
+    assert.strictEqual(closed.status().textContent, I18N.en.applied, 'no notice with the output closed');
+    assert.match(closed.status().className, /is-ok/);
+    const t2 = applyHarness({ form: { 'set-timer2-bg-mode': 'transparent' }, touched: ['timer2BgMode'], outputStatus: t2Open });
+    await t2.page.applySettings();
+    assert.ok(t2.status().textContent.includes(I18N.en.out_reopen));
+    const wrong = applyHarness({ form: { 'set-timer2-bg-mode': 'transparent' }, touched: ['timer2BgMode'], outputStatus: mainOpen });
+    await wrong.page.applySettings();
+    assert.strictEqual(wrong.status().textContent, I18N.en.applied, 'the Display of the main timer does not need a reopen');
+});
+
+// the strips and the preset label, with fake elements
+function visibilityHarness(settings, lang) {
+    const I18N = i18nTable();
+    const els = {};
+    const names = {};
+    for (const [which, key] of [['main', 'strip_main'], ['timer2', 'second_timer'], ['sync', 'strip_sync']]) {
+        const strip = fakeElement('strip-' + which);
+        const name = fakeElement('name-' + which);
+        name.textContent = I18N.en[key];
+        name.setAttribute('data-i18n', key);
+        strip.querySelector = (sel) => (sel === '.strip-name' ? name : null);
+        els['strip-' + which] = strip;
+        names[which] = name;
+    }
+    els['preset-target'] = fakeElement('preset-target');
+    const all = () => Object.keys(names).map((k) => names[k]).filter((el) => el.attrs['data-i18n'] !== undefined);
+    for (const name of Object.keys(names)) {
+        names[name].removeAttribute = (a) => { delete names[name].attrs[a]; };
+        names[name].hasAttribute = (a) => names[name].attrs[a] !== undefined;
+    }
+    const doc = {
+        getElementById: (id) => els[id] || null,
+        querySelectorAll: (sel) => (sel === '[data-i18n]' ? all() : []),
+    };
+    const stubs = ['updatePinControls', 'renderApplyBar', 'renderAudioRows', 'updateIndicatorButtons', 'renderOutputs', 'updateStrips'];
+    const code = [
+        'var I18N = I18NRef; var currentSettings = settingsRef; currentSettings.language = lang; var lastState = null;',
+        pageVarLine('TIMER_FALLBACK_KEYS'),
+        stubs.map((n) => 'function ' + n + '() {}').join('\n'),
+        ['t', 'renderTimerVisibility', 'applyLanguage'].map(pageFunctionSource).join('\n'),
+        'return { renderTimerVisibility: renderTimerVisibility, applyLanguage: applyLanguage, settings: currentSettings };',
+    ].join('\n');
+    const page = new Function('document', 'TimerView', 'I18NRef', 'settingsRef', 'lang', code)(doc, TimerView, I18N, settings, lang || 'en');
+    return { page, els, names };
+}
+
+test('renderTimerVisibility hides a switched-off strip and shows the custom name', () => {
+    const h = visibilityHarness({ mainTimerName: 'Keynote', timer2Name: '   ', timer2Enabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!h.els['strip-main'].classList.contains('hidden'), 'main is on');
+    assert.ok(h.els['strip-timer2'].classList.contains('hidden'), 'timer 2 is off: hidden');
+    assert.ok(!h.els['strip-sync'].classList.contains('hidden'), 'sync is on (never set)');
+    assert.strictEqual(h.names.main.textContent, 'Keynote');
+    assert.strictEqual(h.names.timer2.textContent, 'Second Timer', 'a blank name is no name');
+    assert.strictEqual(h.names.sync.textContent, 'External Sync');
+    assert.strictEqual(h.els['preset-target'].textContent, 'Keynote', 'the presets act on the main timer: its name');
+    // a custom name leaves the translation alone, the default keeps its key
+    assert.strictEqual(h.names.main.attrs['data-i18n'], undefined);
+    assert.strictEqual(h.names.timer2.attrs['data-i18n'], 'second_timer');
+    // switching back on shows it again; clearing the name goes back to the default and its key
+    Object.assign(h.page.settings, { timer2Enabled: true, mainTimerName: '', timer2Name: 'Stage B' });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(!h.els['strip-timer2'].classList.contains('hidden'));
+    assert.strictEqual(h.names.timer2.textContent, 'Stage B');
+    assert.strictEqual(h.names.main.textContent, 'Main Timer');
+    assert.strictEqual(h.names.main.attrs['data-i18n'], 'strip_main');
+    assert.strictEqual(h.els['preset-target'].textContent, 'Main Timer');
+    // main and sync switched off too
+    Object.assign(h.page.settings, { mainTimerEnabled: false, syncEnabled: false });
+    h.page.renderTimerVisibility(h.page.settings);
+    assert.ok(h.els['strip-main'].classList.contains('hidden') && h.els['strip-sync'].classList.contains('hidden'));
+    // settings the server has not sent yet: everything shows
+    h.page.renderTimerVisibility({});
+    assert.ok(!h.els['strip-main'].classList.contains('hidden') && !h.els['strip-sync'].classList.contains('hidden'));
+});
+
+test('a custom timer name survives a language change; the default name follows it', () => {
+    const h = visibilityHarness({ mainTimerName: 'Keynote', timer2Name: '' }, 'en');
+    h.page.applyLanguage();
+    assert.strictEqual(h.names.main.textContent, 'Keynote');
+    assert.strictEqual(h.names.timer2.textContent, 'Second Timer');
+    assert.strictEqual(h.els['preset-target'].textContent, 'Keynote');
+    h.page.settings.language = 'pt';
+    h.page.applyLanguage();
+    assert.strictEqual(h.names.main.textContent, 'Keynote', 'the name the operator typed is not translated');
+    assert.strictEqual(h.names.timer2.textContent, 'Timer Secundário', 'the default is');
+    assert.strictEqual(h.names.sync.textContent, 'Sync Externo');
+    // the preset label shows the default name in the language of the page
+    h.page.settings.mainTimerName = '';
+    h.page.applyLanguage();
+    assert.strictEqual(h.names.main.textContent, 'Timer Principal');
+    assert.strictEqual(h.els['preset-target'].textContent, 'Timer Principal');
+    // the names are plain text, never markup
+    h.page.settings.mainTimerName = '<b>x</b>';
+    h.page.applyLanguage();
+    assert.strictEqual(h.names.main.textContent, '<b>x</b>');
+});
+
+test('the settingsUpdate handler and applyLanguage render the names and the switches', () => {
+    assert.match(pageFunctionSource('applyLanguage'), /renderTimerVisibility\(currentSettings\);/);
+    const script = inlineScript();
+    const start = script.indexOf("socket.on('settingsUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /renderTimerVisibility\(s\);/, 'settingsUpdate shows the names and hides the switched-off strips');
+    assert.match(pageFunctionSource('applySettings'), /applyEnabledGuard\(patch, lastState, outputStatus\)/, 'APPLY runs the busy guard');
+    assert.match(pageFunctionSource('settingsRejected'), /timer_busy/, 'a timer_busy answer is told apart');
+});
+
+test('the new EN and PT texts exist', () => {
+    const I18N = i18nTable();
+    const keys = ['grp_general', 'name_label', 'timer_on_label', 'timer_on_hint', 'out_reopen', 'apply_timer_busy', 'apply_rejected_busy'];
+    for (const lang of ['en', 'pt']) {
+        for (const key of keys) assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key] !== '', lang + '.' + key + ' exists');
+        assert.ok(I18N[lang].apply_timer_busy.includes('{timer}'), lang + ': the busy warning carries the timer name');
+        assert.ok(I18N[lang].apply_rejected_busy.includes('{timer}'), lang + ': the refusal carries the timer name');
+    }
+    assert.notStrictEqual(I18N.en.out_reopen, I18N.pt.out_reopen);
+    assert.match(cssRule('#apply-status.is-warn'), /color:\s*var\(--amber\);/, 'the warning is amber like the other markers');
 });
