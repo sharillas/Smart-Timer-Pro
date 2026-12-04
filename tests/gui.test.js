@@ -1455,3 +1455,13 @@ test('a field without a label is named by its aria-label', () => {
     assert.strictEqual(settingsFieldName(el('Display', null, null, 'set-x')), 'Display', 'no label at all: the group');
     assert.match(html, /querySelectorAll\('\[data-i18n-label\]'\)/, 'applyLanguage translates the names');
 });
+
+test('syncCmd hands the query string to api() as the parameter, so the PIN is added with &', () => {
+    const calls = [];
+    const syncCmd = new Function('api', pageFunctionSource('syncCmd') + '\nreturn syncCmd;')(function(cmd, param) { calls.push([cmd, param]); });
+    syncCmd('follow?value=1');
+    syncCmd('now');
+    assert.deepStrictEqual(calls[0], ['sync/follow', '?value=1']);
+    assert.strictEqual(calls[1][0], 'sync/now');
+    assert.ok(!calls[1][1], 'no parameter for a command without a query');
+});

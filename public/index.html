@@ -3118,8 +3118,11 @@
             syncCmd('follow?value=' + (cur ? '0' : '1'));
         }
 
+        // cmd may carry a query ('follow?value=1'); it goes to api() as the parameter so the PIN is added with &
         function syncCmd(cmd) {
-            api('sync/' + cmd);
+            var q = cmd.indexOf('?');
+            if (q < 0) api('sync/' + cmd);
+            else api('sync/' + cmd.slice(0, q), cmd.slice(q));
         }
 
         // The keys TEST CONNECTION sends: the source and the fields of its group. formValues: one value per

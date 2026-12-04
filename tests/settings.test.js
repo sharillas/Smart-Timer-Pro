@@ -142,19 +142,23 @@ test('syncPixeraHost accepts text and rejects numbers and long text', () => {
 });
 
 test('migrateSavedSettings gives Pixera the host a v3.0.1 file kept in syncHost', () => {
-    assert.strictEqual(migrateSavedSettings({ syncHost: '10.0.0.5' }).syncPixeraHost, '10.0.0.5');
+    // only when Pixera was the source: with another source syncHost held that source's address
+    assert.strictEqual(migrateSavedSettings({ syncProvider: 'pixera', syncHost: '10.0.0.5' }).syncPixeraHost, '10.0.0.5');
+    assert.strictEqual(migrateSavedSettings({ syncProvider: 'resolume', syncHost: '10.0.0.5' }).syncPixeraHost, undefined);
+    assert.strictEqual(migrateSavedSettings({ syncProvider: 'http', syncHost: 'http://10.0.0.7/api/status' }).syncPixeraHost, undefined);
+    assert.strictEqual(migrateSavedSettings({ syncHost: '10.0.0.5' }).syncPixeraHost, undefined);
     // already saved: not touched
-    const kept = migrateSavedSettings({ syncHost: '10.0.0.5', syncPixeraHost: '10.0.0.9' });
+    const kept = migrateSavedSettings({ syncProvider: 'pixera', syncHost: '10.0.0.5', syncPixeraHost: '10.0.0.9' });
     assert.strictEqual(kept.syncPixeraHost, '10.0.0.9');
     assert.strictEqual(kept.syncHost, '10.0.0.5');
     // an empty Pixera host that was saved on purpose stays empty
-    assert.strictEqual(migrateSavedSettings({ syncHost: '10.0.0.5', syncPixeraHost: '' }).syncPixeraHost, '');
-    // no syncHost
-    assert.strictEqual(migrateSavedSettings({ timerX: 3 }).syncPixeraHost, '');
+    assert.strictEqual(migrateSavedSettings({ syncProvider: 'pixera', syncHost: '10.0.0.5', syncPixeraHost: '' }).syncPixeraHost, '');
+    // a syncHost that is not text is not a host
+    assert.strictEqual(migrateSavedSettings({ syncProvider: 'pixera', syncHost: null }).syncPixeraHost, undefined);
     // the input is not changed and nothing else is
-    const input = { syncHost: '10.0.0.5', timerX: 3 };
+    const input = { syncProvider: 'pixera', syncHost: '10.0.0.5', timerX: 3 };
     const out = migrateSavedSettings(input);
-    assert.deepStrictEqual(input, { syncHost: '10.0.0.5', timerX: 3 });
+    assert.deepStrictEqual(input, { syncProvider: 'pixera', syncHost: '10.0.0.5', timerX: 3 });
     assert.notStrictEqual(out, input);
-    assert.deepStrictEqual(out, { syncHost: '10.0.0.5', timerX: 3, syncPixeraHost: '10.0.0.5' });
+    assert.deepStrictEqual(out, { syncProvider: 'pixera', syncHost: '10.0.0.5', timerX: 3, syncPixeraHost: '10.0.0.5' });
 });

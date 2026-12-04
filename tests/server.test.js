@@ -852,6 +852,7 @@ test('profile import of a v3.0.1 profile carries the Pixera IP over', async () =
     const exported = await json('/api/profile/export');
     const profile = JSON.parse(JSON.stringify(exported.body));
     delete profile.settings.syncPixeraHost;
+    profile.settings.syncProvider = 'pixera';
     profile.settings.syncHost = '10.0.0.8';
     try {
         const r = await api('/api/profile/import', {
@@ -865,5 +866,27 @@ test('profile import of a v3.0.1 profile carries the Pixera IP over', async () =
         assert.strictEqual(s.syncPixeraHost, '10.0.0.8');
     } finally {
         await postSettings({ syncHost: exported.body.settings.syncHost, syncPixeraHost: exported.body.settings.syncPixeraHost });
+    }
+});
+
+test('profile import of a v3.0.1 Resolume or null syncHost leaves the Pixera IP alone', async () => {
+    const before = (await json('/api/settings')).body;
+    await postSettings({ syncPixeraHost: '10.0.0.9' });
+    try {
+        for (const patch of [{ syncProvider: 'resolume', syncHost: '192.168.1.20' }, { syncProvider: 'none', syncHost: null }]) {
+            const exported = await json('/api/profile/export');
+            const profile = JSON.parse(JSON.stringify(exported.body));
+            delete profile.settings.syncPixeraHost;
+            Object.assign(profile.settings, patch);
+            const r = await api('/api/profile/import', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(profile),
+            });
+            assert.strictEqual(r.status, 200);
+            assert.strictEqual((await json('/api/settings')).body.syncPixeraHost, '10.0.0.9', JSON.stringify(patch));
+        }
+    } finally {
+        await postSettings({ syncProvider: before.syncProvider, syncHost: before.syncHost, syncPixeraHost: before.syncPixeraHost });
     }
 });
