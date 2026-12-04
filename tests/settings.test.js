@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { SETTINGS_SCHEMA, validateSettingsPatch } = require('../lib/settings-schema');
+const { SETTINGS_SCHEMA, validateSettingsPatch, migrateSavedSettings } = require('../lib/settings-schema');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -128,4 +128,33 @@ test('lib is packaged', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     assert.ok(pkg.build.files.includes('lib/**/*'), 'build.files must ship lib/ with the app');
     assert.ok(pkg.scripts.test.includes('tests/settings.test.js'), 'npm test must run this file');
+});
+
+test('syncPixeraHost accepts text and rejects numbers and long text', () => {
+    let r = validateSettingsPatch({ syncPixeraHost: '192.168.1.20' });
+    assert.deepStrictEqual(r.errors, []);
+    assert.strictEqual(r.value.syncPixeraHost, '192.168.1.20');
+    assert.deepStrictEqual(validateSettingsPatch({ syncPixeraHost: '' }).errors, []);
+    assert.strictEqual(validateSettingsPatch({ syncPixeraHost: 5 }).errors.length, 1);
+    assert.strictEqual(validateSettingsPatch({ syncPixeraHost: null }).errors.length, 1);
+    assert.strictEqual(validateSettingsPatch({ syncPixeraHost: 'x'.repeat(2049) }).errors.length, 1);
+    assert.deepStrictEqual(validateSettingsPatch({ syncPixeraHost: 'x'.repeat(2048) }).errors, []);
+});
+
+test('migrateSavedSettings gives Pixera the host a v3.0.1 file kept in syncHost', () => {
+    assert.strictEqual(migrateSavedSettings({ syncHost: '10.0.0.5' }).syncPixeraHost, '10.0.0.5');
+    // already saved: not touched
+    const kept = migrateSavedSettings({ syncHost: '10.0.0.5', syncPixeraHost: '10.0.0.9' });
+    assert.strictEqual(kept.syncPixeraHost, '10.0.0.9');
+    assert.strictEqual(kept.syncHost, '10.0.0.5');
+    // an empty Pixera host that was saved on purpose stays empty
+    assert.strictEqual(migrateSavedSettings({ syncHost: '10.0.0.5', syncPixeraHost: '' }).syncPixeraHost, '');
+    // no syncHost
+    assert.strictEqual(migrateSavedSettings({ timerX: 3 }).syncPixeraHost, '');
+    // the input is not changed and nothing else is
+    const input = { syncHost: '10.0.0.5', timerX: 3 };
+    const out = migrateSavedSettings(input);
+    assert.deepStrictEqual(input, { syncHost: '10.0.0.5', timerX: 3 });
+    assert.notStrictEqual(out, input);
+    assert.deepStrictEqual(out, { syncHost: '10.0.0.5', timerX: 3, syncPixeraHost: '10.0.0.5' });
 });

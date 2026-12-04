@@ -6,7 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const dgram = require('dgram');
 const net = require('net');
-const { validateSettingsPatch } = require('./lib/settings-schema');
+const { validateSettingsPatch, migrateSavedSettings } = require('./lib/settings-schema');
 
 const app = express();
 app.use(express.json({ limit: '50mb' }));
@@ -71,6 +71,7 @@ let settings = {
     clockY: 4,
     syncProvider: 'none',
     syncHost: '',
+    syncPixeraHost: '',
     syncPort: 8080,
     syncTarget: '1',
     syncFollow: false,
@@ -152,7 +153,7 @@ function initPersistence() {
     // Settings
     try {
         if (fs.existsSync(settingsFile)) {
-            const saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+            const saved = migrateSavedSettings(JSON.parse(fs.readFileSync(settingsFile, 'utf8')));
             settings = { ...settings, ...saved };
         }
     } catch (e) { console.error('Could not load settings.json', e); }
@@ -363,6 +364,7 @@ function restoreUndo() {
 let syncLastGood = 0;
 let syncCountdownEnd = null;
 let syncOscSocket = null;
+let syncOscBoundPort = null;
 
 function setSyncConnected(ok) {
     if (state.syncTimer.connected === ok) return;
@@ -509,10 +511,10 @@ function parsePixeraResponses(buf) {
     return out;
 }
 
-function pixeraRpc(cmd, params) {
+function pixeraRpc(cmd, params, cfg = settings) {
     return new Promise((resolve, reject) => {
-        const host = settings.syncHost;
-        const port = settings.syncPixeraPort || 4023;
+        const host = cfg.syncPixeraHost;
+        const port = cfg.syncPixeraPort || 4023;
         if (!host) return reject(new Error('no host'));
         const socket = net.connect({ host, port });
         let settled = false;
@@ -561,8 +563,10 @@ async function pollPixera() {
 
 function ensureOscListener() {
     if (syncOscSocket) return;
-    syncOscSocket = dgram.createSocket('udp4');
-    syncOscSocket.on('message', (msg) => {
+    const sock = dgram.createSocket('udp4');
+    syncOscSocket = sock;
+    syncOscBoundPort = settings.syncOscPort || 9001;
+    sock.on('message', (msg) => {
         try {
             // minimal OSC parser: address string + float arg
             if (msg.length < 8) return;
@@ -593,16 +597,57 @@ function ensureOscListener() {
             applySyncRemaining(seconds, 'OSC');
         } catch (e) { /* ignore malformed */ }
     });
-    syncOscSocket.on('error', () => {});
-    syncOscSocket.bind(settings.syncOscPort || 9001);
+    // a port that is taken (or any other socket error) leaves no receiver; the 500 ms cycle tries again
+    sock.on('error', () => {
+        try { sock.close(); } catch (e) {}
+        if (syncOscSocket === sock) {
+            syncOscSocket = null;
+            syncOscBoundPort = null;
+        }
+    });
+    try {
+        sock.bind(syncOscBoundPort);
+    } catch (e) {
+        try { sock.close(); } catch (e2) {}
+        if (syncOscSocket === sock) {
+            syncOscSocket = null;
+            syncOscBoundPort = null;
+        }
+    }
 }
 
 function stopOscListener() {
     if (syncOscSocket) {
         try { syncOscSocket.close(); } catch (e) {}
         syncOscSocket = null;
+        syncOscBoundPort = null;
     }
 }
+
+// the receiver listens on the port that was applied: after the port changes it is closed and the
+// 500 ms cycle opens it again on the new one
+function rebindOscIfPortChanged() {
+    if (syncOscSocket && syncOscBoundPort !== (settings.syncOscPort || 9001)) stopOscListener();
+}
+
+// is a UDP port free? (opens it and closes it again; the active receiver is not touched)
+function probeUdpPort(port) {
+    return new Promise((resolve) => {
+        const probe = dgram.createSocket('udp4');
+        let done = false;
+        const finish = (free) => {
+            if (done) return;
+            done = true;
+            try { probe.close(); } catch (e) {}
+            resolve(free);
+        };
+        probe.on('error', () => finish(false));
+        probe.on('listening', () => finish(true));
+        try { probe.bind(port); } catch (e) { finish(false); }
+    });
+}
+
+
 
 setInterval(async () => {
     const p = settings.syncProvider;
@@ -677,6 +722,7 @@ const PIN_PROTECTED = [
     '/sync/reset',
     '/sync/follow',
     '/sync/now',
+    '/sync/test',
     '/timer2/start',
     '/timer2/pause',
     '/timer2/reset',
@@ -942,6 +988,7 @@ app.get('/api/sync/state', (req, res) => {
         syncTimer: state.syncTimer,
         provider: settings.syncProvider,
         host: settings.syncHost,
+        pixeraHost: settings.syncPixeraHost,
         port: settings.syncPort,
         target: settings.syncTarget,
         follow: settings.syncFollow,
@@ -957,43 +1004,75 @@ app.get('/api/sync/state', (req, res) => {
     });
 });
 
-// Live connection test for the configured sync provider (diagnostics)
-app.get('/api/sync/test', async (req, res) => {
-    const p = settings.syncProvider || 'none';
+// Live connection test for a sync provider (diagnostics). cfg is the settings to test: the applied
+// ones for GET, the applied ones with the candidate values on top for POST. Nothing is saved and
+// the active OSC receiver is never moved.
+async function runSyncTest(cfg, applied) {
+    const p = cfg.syncProvider || 'none';
     const t0 = Date.now();
     const ms = () => Date.now() - t0;
     try {
         if (p === 'resolume') {
-            const host = settings.syncHost;
-            const port = settings.syncPort || 8080;
-            if (!host) return res.json({ ok: false, detail: 'Resolume: no IP configured' });
+            const host = cfg.syncHost;
+            const port = cfg.syncPort || 8080;
+            if (!host) return { ok: false, detail: 'Resolume: no IP configured' };
             const r = await fetch(`http://${host}:${port}/api/v1/composition`, { signal: AbortSignal.timeout(2500) });
-            if (!r.ok) return res.json({ ok: false, detail: `Resolume responded with HTTP ${r.status} — check that the web server is enabled (port ${port})` });
-            return res.json({ ok: true, detail: `Resolume reachable — web server OK on ${host}:${port} (${ms()}ms)` });
+            if (!r.ok) return { ok: false, detail: `Resolume responded with HTTP ${r.status} — check that the web server is enabled (port ${port})` };
+            return { ok: true, detail: `Resolume reachable — web server OK on ${host}:${port} (${ms()}ms)` };
         }
         if (p === 'pixera') {
-            if (!settings.syncHost) return res.json({ ok: false, detail: 'Pixera: no IP configured' });
-            const responses = await pixeraRpc('Pixera.Utility.getApiRevision', {});
+            if (!cfg.syncPixeraHost) return { ok: false, detail: 'Pixera: no IP configured' };
+            const responses = await pixeraRpc('Pixera.Utility.getApiRevision', {}, cfg);
             const found = Array.isArray(responses) ? responses.find((x) => x && x.result !== undefined) : responses;
             if (found && found.result !== undefined) {
-                return res.json({ ok: true, detail: `Pixera connected on ${settings.syncHost}:${settings.syncPixeraPort || 4023} — API revision ${found.result} (${ms()}ms)` });
+                return { ok: true, detail: `Pixera connected on ${cfg.syncPixeraHost}:${cfg.syncPixeraPort || 4023} — API revision ${found.result} (${ms()}ms)` };
             }
-            return res.json({ ok: false, detail: 'Pixera: connected but no JSON-RPC answer — check the protocol/framing setting (JSON/TCP(dl) vs JSON/TCP)' });
+            return { ok: false, detail: 'Pixera: connected but no JSON-RPC answer — check the protocol/framing setting (JSON/TCP(dl) vs JSON/TCP)' };
         }
         if (p === 'http') {
-            const url = settings.syncHttpUrl;
-            if (!url) return res.json({ ok: false, detail: 'HTTP: no URL configured' });
+            const url = cfg.syncHttpUrl;
+            if (!url) return { ok: false, detail: 'HTTP: no URL configured' };
             const r = await fetch(url, { signal: AbortSignal.timeout(2500) });
-            return res.json({ ok: r.ok, detail: `HTTP ${r.status} from ${url} (${ms()}ms)`, ms: ms() });
+            return { ok: r.ok, detail: `HTTP ${r.status} from ${url} (${ms()}ms)`, ms: ms() };
         }
         if (p === 'osc') {
-            ensureOscListener();
-            return res.json({ ok: true, detail: `OSC listener active on port ${settings.syncOscPort || 9001} — send a test message to /sync/position from your media server and watch the timer` });
+            const port = cfg.syncOscPort || 9001;
+            if (applied) ensureOscListener();
+            const address = cfg.syncOscAddress || '/sync/position';
+            if (syncOscSocket && syncOscBoundPort === port) {
+                return { ok: true, detail: `OSC listener active on port ${port} — send a test message to ${address} from your media server and watch the timer` };
+            }
+            if (await probeUdpPort(port)) {
+                return { ok: true, detail: `OSC port ${port} is free — after Apply the listener will use it; then send a test message to ${address}` };
+            }
+            return { ok: false, detail: `OSC port ${port} is already in use by another program — choose another port` };
         }
-        return res.json({ ok: false, detail: 'No provider selected' });
+        return { ok: false, detail: 'No provider selected' };
     } catch (e) {
-        return res.json({ ok: false, detail: `${p.toUpperCase()}: ${(e && e.message) || 'connection failed'} — check IP/port and firewall` });
+        return { ok: false, detail: `${p.toUpperCase()}: ${(e && e.message) || 'connection failed'} — check IP/port and firewall` };
     }
+}
+
+app.get('/api/sync/test', async (req, res) => {
+    res.json(await runSyncTest(settings, true));
+});
+
+// Same test with values that are not applied yet. Body: optional sync* settings.
+app.post('/api/sync/test', async (req, res) => {
+    const body = req.body === undefined || req.body === null ? {} : req.body;
+    const isObject = typeof body === 'object' && !Array.isArray(body);
+    const errors = [];
+    const candidates = {};
+    if (isObject) {
+        Object.keys(body).forEach((key) => {
+            if (key.startsWith('sync')) candidates[key] = body[key];
+            else errors.push('not a sync setting: ' + key);
+        });
+    }
+    const checked = validateSettingsPatch(isObject ? candidates : body);
+    errors.push(...checked.errors);
+    if (errors.length) return res.status(400).json({ error: 'invalid_settings', details: errors });
+    res.json(await runSyncTest({ ...settings, ...checked.value }, false));
 });
 
 app.get('/api/sync/start', (req, res) => {
@@ -1267,6 +1346,7 @@ app.post('/api/settings', (req, res) => {
         return res.status(400).json({ error: 'invalid_settings', details: checked.errors });
     }
     Object.assign(settings, checked.value);
+    rebindOscIfPortChanged();
     saveSettings();
     state.settings = publicSettings();
     broadcast();
@@ -1372,7 +1452,12 @@ app.post('/api/profile/import', (req, res) => {
     if (req.body.settings && typeof req.body.settings === 'object') {
         // a profile from an older version may carry keys that no longer exist or values that are
         // no longer valid: those are left out, the rest is imported
-        Object.assign(settings, validateSettingsPatch(req.body.settings).value);
+        // a profile from v3.0.1 kept the Pixera IP in syncHost
+        const profileSettings = Object.prototype.hasOwnProperty.call(req.body.settings, 'syncHost')
+            ? migrateSavedSettings(req.body.settings)
+            : req.body.settings;
+        Object.assign(settings, validateSettingsPatch(profileSettings).value);
+        rebindOscIfPortChanged();
         saveSettings();
     }
 

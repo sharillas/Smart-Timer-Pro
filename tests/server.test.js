@@ -218,7 +218,7 @@ test('pixera provider polls TCP JSON-RPC (delimiter framing)', async () => {
     await api('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ syncProvider: 'pixera', syncHost: '127.0.0.1', syncPixeraPort: port, syncPixeraTimeline: 'Timeline 1', syncPixeraFraming: 'delimiter' }),
+        body: JSON.stringify({ syncProvider: 'pixera', syncPixeraHost: '127.0.0.1', syncPixeraPort: port, syncPixeraTimeline: 'Timeline 1', syncPixeraFraming: 'delimiter' }),
     });
 
     await new Promise((r) => setTimeout(r, 1800));
@@ -259,7 +259,7 @@ test('sync connection test endpoint (pixera diagnostics)', async () => {
     await api('/api/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ syncProvider: 'pixera', syncHost: '127.0.0.1', syncPixeraPort: port, syncPixeraTimeline: 'Timeline 1', syncPixeraFraming: 'delimiter' }),
+        body: JSON.stringify({ syncProvider: 'pixera', syncPixeraHost: '127.0.0.1', syncPixeraPort: port, syncPixeraTimeline: 'Timeline 1', syncPixeraFraming: 'delimiter' }),
     });
     let r = await json('/api/sync/test');
     assert.strictEqual(r.status, 200);
@@ -610,5 +610,260 @@ test('a settings file written by v3.0.1 still loads at startup', async () => {
     } finally {
         proc.kill();
         fs.rmSync(oldDir, { recursive: true, force: true });
+    }
+});
+
+// --- Phase 4: Pixera host, OSC rebinding, connection test with candidate values ---
+
+function postTest(body, query = '') {
+    return json('/api/sync/test' + query, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+}
+
+function sendOsc(port, address, value) {
+    const dgram = require('node:dgram');
+    const pad = (b) => Buffer.concat([b, Buffer.alloc(4 - (b.length % 4))]);
+    const val = Buffer.alloc(4);
+    val.writeFloatBE(value, 0);
+    const msg = Buffer.concat([pad(Buffer.from(address)), pad(Buffer.from(',f')), val]);
+    return new Promise((resolve) => {
+        const sock = dgram.createSocket('udp4');
+        sock.send(msg, port, '127.0.0.1', () => { sock.close(); resolve(); });
+    });
+}
+
+// polls /api/state until the sync timer shows `value`, up to ~1.5 s
+async function syncTimeLeftBecomes(value) {
+    for (let i = 0; i < 30; i++) {
+        const st = await json('/api/state');
+        if (Math.abs(st.body.syncTimer.timeLeft - value) < 0.01) return true;
+        await new Promise((r) => setTimeout(r, 50));
+    }
+    return false;
+}
+
+test('Pixera uses its own host; the Resolume host is not shared with it', async () => {
+    const net = require('node:net');
+    const mock = net.createServer((sock) => {
+        sock.on('data', (d) => {
+            for (const chunk of d.toString('utf8').split('0xPX')) {
+                const t = chunk.trim();
+                if (!t) continue;
+                let req;
+                try { req = JSON.parse(t); } catch (e) { continue; }
+                sock.write(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: 461 }) + '0xPX');
+            }
+        });
+    });
+    await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+    const port = mock.address().port;
+    try {
+        // only syncHost set: Pixera has no IP
+        await postSettings({ syncProvider: 'pixera', syncHost: '127.0.0.1', syncPixeraHost: '', syncPixeraPort: port });
+        let r = await json('/api/sync/test');
+        assert.strictEqual(r.body.ok, false);
+        assert.ok(/no IP/i.test(r.body.detail), r.body.detail);
+
+        await postSettings({ syncPixeraHost: '127.0.0.1' });
+        r = await json('/api/sync/test');
+        assert.strictEqual(r.body.ok, true, r.body.detail);
+        assert.strictEqual((await json('/api/sync/state')).body.pixeraHost, '127.0.0.1');
+    } finally {
+        await postSettings({ syncProvider: 'none', syncHost: '', syncPixeraHost: '' });
+        mock.close();
+    }
+});
+
+test('POST /api/sync/test uses candidate values and saves nothing', async () => {
+    const http = require('node:http');
+    const srv = http.createServer((req, res) => { res.end('{"position":0.5}'); });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/pos`;
+    try {
+        await postSettings({ syncProvider: 'none', syncHttpUrl: '' });
+        const before = (await json('/api/settings')).body;
+
+        let r = await postTest({ syncProvider: 'http', syncHttpUrl: url });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.ok, true, r.body.detail);
+        assert.ok(String(r.body.detail).includes(url));
+        let s = (await json('/api/settings')).body;
+        assert.strictEqual(s.syncProvider, before.syncProvider, 'the candidate provider is not saved');
+        assert.strictEqual(s.syncHttpUrl, before.syncHttpUrl, 'the candidate URL is not saved');
+        assert.ok(!('syncProvider' in settingsOnDisk()) || settingsOnDisk().syncProvider === before.syncProvider);
+
+        // the applied settings are what GET tests
+        r = await json('/api/sync/test');
+        assert.strictEqual(r.body.ok, false);
+
+        r = await postTest({ syncProvider: 'pixera', syncPixeraHost: '' });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.ok, false);
+        assert.ok(/no IP/i.test(r.body.detail), r.body.detail);
+
+        // no body: tests the applied settings
+        r = await json('/api/sync/test', { method: 'POST' });
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.ok, false);
+    } finally {
+        srv.close();
+    }
+});
+
+test('POST /api/sync/test refuses keys that are not sync settings or not valid', async () => {
+    let r = await postTest({ timerX: 5 });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.error, 'invalid_settings');
+    assert.ok(Array.isArray(r.body.details) && r.body.details.length >= 1);
+
+    r = await postTest({ syncPort: 99999 });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.error, 'invalid_settings');
+
+    r = await postTest({ syncProvider: 'nope' });
+    assert.strictEqual(r.status, 400);
+
+    r = await postTest({ apiPin: '' });
+    assert.strictEqual(r.status, 400, 'apiPin does not start with sync');
+    r = await postTest(['syncHost']);
+    assert.strictEqual(r.status, 400);
+});
+
+test('/api/sync/test asks for the PIN (GET and POST, any case)', async () => {
+    await postSettings({ apiPin: '2468' });
+    try {
+        for (const v of ['/api/sync/test', '/api/Sync/Test/', '/API/sync/test/']) {
+            for (const method of ['GET', 'POST']) {
+                const res = await api(v, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: method === 'POST' ? '{}' : undefined,
+                });
+                assert.strictEqual(res.status, 401, method + ' ' + v + ' must ask for the PIN');
+            }
+        }
+        let r = await postTest({ syncProvider: 'none' }, '?pin=2468');
+        assert.strictEqual(r.status, 200);
+        assert.strictEqual(r.body.ok, false);
+        assert.strictEqual((await api('/api/sync/test?pin=2468')).status, 200);
+    } finally {
+        await postSettings({ apiPin: '' }, '?pin=2468');
+    }
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, false);
+});
+
+test('OSC receiver follows the port when it is changed', async () => {
+    const PORT_A = 39101;
+    const PORT_B = 39102;
+    try {
+        await api('/api/sync/reset');
+        let r = await postSettings({
+            syncProvider: 'osc', syncOscPort: PORT_A, syncOscAddress: '/sync/position', syncOscMode: 'seconds',
+        });
+        assert.strictEqual(r.status, 200);
+        await new Promise((res) => setTimeout(res, 700)); // the 500 ms cycle binds the socket
+
+        await sendOsc(PORT_A, '/sync/position', 41.5);
+        assert.ok(await syncTimeLeftBecomes(41.5), 'a message to port A is received');
+
+        r = await postSettings({ syncOscPort: PORT_B });
+        assert.strictEqual(r.status, 200);
+        await new Promise((res) => setTimeout(res, 700));
+
+        await sendOsc(PORT_B, '/sync/position', 17.25);
+        assert.ok(await syncTimeLeftBecomes(17.25), 'a message to port B is received');
+
+        await sendOsc(PORT_A, '/sync/position', 99);
+        await new Promise((res) => setTimeout(res, 300));
+        const st = await json('/api/state');
+        assert.ok(Math.abs(st.body.syncTimer.timeLeft - 17.25) < 0.01, 'port A is no longer listened to, got ' + st.body.syncTimer.timeLeft);
+
+        // OSC test with candidate port: the active one is reported active, a free one is free,
+        // a busy one is busy, and the active receiver does not change
+        r = await postTest({ syncProvider: 'osc', syncOscPort: PORT_B });
+        assert.strictEqual(r.body.ok, true, r.body.detail);
+        assert.ok(/active/i.test(r.body.detail), r.body.detail);
+        r = await postTest({ syncProvider: 'osc', syncOscPort: PORT_A });
+        assert.strictEqual(r.body.ok, true, r.body.detail);
+        assert.ok(/free/i.test(r.body.detail), r.body.detail);
+        await sendOsc(PORT_B, '/sync/position', 8);
+        assert.ok(await syncTimeLeftBecomes(8), 'the receiver is still on port B after the test');
+        await sendOsc(PORT_A, '/sync/position', 77);
+        await new Promise((res) => setTimeout(res, 300));
+        assert.ok(Math.abs((await json('/api/state')).body.syncTimer.timeLeft - 8) < 0.01, 'the test did not move the receiver to A');
+
+        // a busy port does not take the server down
+        const dgram = require('node:dgram');
+        const blocker = dgram.createSocket('udp4');
+        await new Promise((res) => blocker.bind(PORT_A, res));
+        try {
+            r = await postTest({ syncProvider: 'osc', syncOscPort: PORT_A });
+            assert.strictEqual(r.body.ok, false);
+            assert.ok(/in use|busy/i.test(r.body.detail), r.body.detail);
+            await postSettings({ syncOscPort: PORT_A });
+            await new Promise((res) => setTimeout(res, 1200));
+            assert.strictEqual((await api('/api/state')).status, 200, 'the server keeps running when the port is taken');
+        } finally {
+            blocker.close();
+        }
+        // once the port is free again the receiver takes it
+        await new Promise((res) => setTimeout(res, 1200));
+        await sendOsc(PORT_A, '/sync/position', 5);
+        assert.ok(await syncTimeLeftBecomes(5), 'the receiver recovers when the port is released');
+    } finally {
+        await postSettings({ syncProvider: 'none', syncOscPort: 9001, syncOscMode: 'position' });
+    }
+});
+
+test('a v3.0.1 settings file with the Pixera IP in syncHost loads it as the Pixera host', async () => {
+    const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-test-pixera-'));
+    fs.writeFileSync(path.join(oldDir, 'settings.json'), JSON.stringify({ syncProvider: 'pixera', syncHost: '10.0.0.7' }));
+    const port = PORT + 3;
+    const base = `http://127.0.0.1:${port}`;
+    const proc = spawn(process.execPath, ['server.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PORT: String(port), STP_DATA_DIR: oldDir, HOST: '127.0.0.1' },
+        stdio: 'ignore',
+    });
+    try {
+        let up = false;
+        for (let i = 0; i < 40 && !up; i++) {
+            try {
+                await fetch(base + '/api/state', { signal: AbortSignal.timeout(500) });
+                up = true;
+            } catch (e) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        assert.ok(up, 'the server must start with the old file');
+        const s = await (await fetch(base + '/api/settings')).json();
+        assert.strictEqual(s.syncHost, '10.0.0.7');
+        assert.strictEqual(s.syncPixeraHost, '10.0.0.7');
+    } finally {
+        proc.kill();
+        fs.rmSync(oldDir, { recursive: true, force: true });
+    }
+});
+
+test('profile import of a v3.0.1 profile carries the Pixera IP over', async () => {
+    const exported = await json('/api/profile/export');
+    const profile = JSON.parse(JSON.stringify(exported.body));
+    delete profile.settings.syncPixeraHost;
+    profile.settings.syncHost = '10.0.0.8';
+    try {
+        const r = await api('/api/profile/import', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(profile),
+        });
+        assert.strictEqual(r.status, 200);
+        const s = (await json('/api/settings')).body;
+        assert.strictEqual(s.syncHost, '10.0.0.8');
+        assert.strictEqual(s.syncPixeraHost, '10.0.0.8');
+    } finally {
+        await postSettings({ syncHost: exported.body.settings.syncHost, syncPixeraHost: exported.body.settings.syncPixeraHost });
     }
 });
