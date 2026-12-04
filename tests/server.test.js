@@ -890,3 +890,156 @@ test('profile import of a v3.0.1 Resolume or null syncHost leaves the Pixera IP 
         await postSettings({ syncProvider: before.syncProvider, syncHost: before.syncHost, syncPixeraHost: before.syncPixeraHost });
     }
 });
+
+// --- phase 5: PIN by default, internal settings save, network addresses ---
+
+// the routes that stay open when a PIN is set (everything else under /api asks for it)
+const READ_ONLY_ROUTES = [
+    '/api/state', '/api/sync/state', '/api/messages', '/api/presets', '/api/presets/default',
+    '/api/agenda', '/api/audio', '/api/companion', '/api/log', '/api/log/export',
+    '/api/profile/export', '/api/network',
+];
+
+function declaredApiRoutes() {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+    const routes = [];
+    const re = /app\.(get|post)\('(\/api\/[^']+)'/g;
+    let m;
+    while ((m = re.exec(src))) routes.push({ method: m[1].toUpperCase(), path: m[2] });
+    return routes;
+}
+
+function isReadOnlyRoute(r) {
+    return (r.method === 'GET' && READ_ONLY_ROUTES.includes(r.path)) || (r.method === 'GET' && r.path === '/api/settings');
+}
+
+function callRoute(method, urlPath) {
+    return api(urlPath, method === 'POST'
+        ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+        : { method: 'GET' });
+}
+
+test('with a PIN set, every declared API route asks for it unless it is read-only', async () => {
+    const routes = declaredApiRoutes();
+    assert.ok(routes.length > 50, 'expected to find the API routes in server.js, got ' + routes.length);
+    assert.ok(routes.some((r) => r.path === '/api/network'), 'the network route is declared');
+
+    let r = await postSettings({ apiPin: '9876' });
+    assert.strictEqual(r.status, 200);
+    try {
+        const variants = [
+            (p) => p,
+            (p) => p + '/',
+            (p) => p.toUpperCase(),
+            (p) => p.replace(/\/[a-z]/g, (c) => c.toUpperCase()) + '/',
+        ];
+        for (const route of routes) {
+            for (const variant of variants) {
+                const url = variant(route.path);
+                const res = await callRoute(route.method, url);
+                if (isReadOnlyRoute(route)) {
+                    assert.notStrictEqual(res.status, 401, route.method + ' ' + url + ' is read-only and must stay open');
+                } else {
+                    assert.strictEqual(res.status, 401, route.method + ' ' + url + ' must ask for the PIN');
+                }
+            }
+        }
+        // a path nobody declared is not open by accident
+        assert.strictEqual((await api('/api/not-a-route')).status, 401);
+    } finally {
+        r = await postSettings({ apiPin: '' }, '?pin=9876');
+        assert.strictEqual(r.status, 200);
+    }
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, false);
+});
+
+test('the read-only routes still work with a PIN set, and a PIN opens the rest', async () => {
+    await postSettings({ apiPin: '9876' });
+    try {
+        for (const p of READ_ONLY_ROUTES) {
+            assert.strictEqual((await api(p)).status, 200, p + ' answers without a PIN');
+        }
+        assert.strictEqual((await api('/api/settings')).status, 200);
+        assert.strictEqual((await api('/api/reset?sec=5')).status, 401);
+        assert.strictEqual((await api('/api/reset?sec=5&pin=9876')).status, 200);
+        const viaHeader = await api('/api/reset?sec=6', { headers: { 'x-pin': '9876' } });
+        assert.strictEqual(viaHeader.status, 200);
+        assert.strictEqual((await api('/api/reset?sec=5&pin=0000')).status, 401);
+    } finally {
+        await postSettings({ apiPin: '' }, '?pin=9876');
+    }
+});
+
+test('GET /api/network returns the port and the IPv4 addresses of this computer', async () => {
+    const r = await json('/api/network');
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.port, PORT);
+    assert.ok(Array.isArray(r.body.addresses));
+    r.body.addresses.forEach((a) => {
+        assert.strictEqual(typeof a, 'string');
+        assert.match(a, /^\d{1,3}(\.\d{1,3}){3}$/, 'IPv4 only');
+        assert.notStrictEqual(a, '127.0.0.1', 'internal addresses are left out');
+    });
+    const expected = [];
+    Object.values(os.networkInterfaces()).forEach((list) => (list || []).forEach((i) => {
+        if (i.family === 'IPv4' && !i.internal) expected.push(i.address);
+    }));
+    assert.deepStrictEqual([...r.body.addresses].sort(), expected.sort());
+});
+
+test('applyInternalSettings saves what is valid, ignores the PIN and tells what it refused', async () => {
+    // server.js starts listening when it is required, so it runs in a child process of its own;
+    // the script calls applyInternalSettings from inside that process and then asks its HTTP API
+    const port = PORT + 1;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-internal-'));
+    const script = `
+        const s = require('./server.js');
+        (async () => {
+            const out = {};
+            s.getSettings().apiPin = '1357';
+            out.exported = typeof s.applyInternalSettings;
+            out.result = s.applyInternalSettings({ presenterWindowX: 10, timerX: 99999 });
+            out.empty = s.applyInternalSettings({});
+            const base = 'http://127.0.0.1:${port}';
+            const got = await fetch(base + '/api/settings');
+            out.status = got.status;
+            out.settings = await got.json();
+            const post = await fetch(base + '/api/settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"timerY": 1}' });
+            out.postStatus = post.status;
+            console.log('RESULT ' + JSON.stringify(out));
+            process.exit(0);
+        })().catch((e) => { console.error(e); process.exit(1); });
+    `;
+    try {
+        const stdout = await new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, ['-e', script], {
+                cwd: path.join(__dirname, '..'),
+                env: { ...process.env, PORT: String(port), STP_DATA_DIR: dir, HOST: '127.0.0.1' },
+            });
+            let out = '';
+            let err = '';
+            child.stdout.on('data', (d) => { out += d; });
+            child.stderr.on('data', (d) => { err += d; });
+            const timer = setTimeout(() => { child.kill(); reject(new Error('child timed out: ' + err)); }, 15000);
+            child.on('exit', (code) => {
+                clearTimeout(timer);
+                if (code === 0) resolve(out); else reject(new Error('child exited with ' + code + ': ' + err + out));
+            });
+        });
+        const out = JSON.parse(stdout.split('\n').find((l) => l.startsWith('RESULT ')).slice(7));
+        assert.strictEqual(out.exported, 'function');
+        assert.deepStrictEqual(out.result.value, { presenterWindowX: 10 });
+        assert.strictEqual(out.result.errors.length, 1);
+        assert.match(out.result.errors[0], /timerX/);
+        assert.deepStrictEqual(out.empty, { value: {}, errors: [] });
+        assert.strictEqual(out.status, 200);
+        assert.strictEqual(out.settings.presenterWindowX, 10, 'saved although a PIN is set');
+        assert.strictEqual(out.settings.apiPinEnabled, true);
+        assert.notStrictEqual(out.settings.timerX, 99999, 'the invalid value was not applied');
+        assert.strictEqual(out.postStatus, 401, 'the HTTP route still asks for the PIN');
+        const saved = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'));
+        assert.strictEqual(saved.presenterWindowX, 10, 'written to settings.json');
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

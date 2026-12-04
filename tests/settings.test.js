@@ -115,6 +115,16 @@ test('accepts the shapes the app sends', () => {
     assert.strictEqual(validateSettingsPatch({ hotkeys: ['Space'] }).errors.length, 1);
 });
 
+test('the presenter window position and size accept a number or null', () => {
+    ['presenterWindowX', 'presenterWindowY', 'presenterWindowW', 'presenterWindowH'].forEach((key) => {
+        assert.deepStrictEqual(validateSettingsPatch({ [key]: 120 }), { value: { [key]: 120 }, errors: [] }, key + ' takes a number');
+        assert.deepStrictEqual(validateSettingsPatch({ [key]: -1280 }), { value: { [key]: -1280 }, errors: [] }, key + ' takes a negative number');
+        assert.deepStrictEqual(validateSettingsPatch({ [key]: null }), { value: { [key]: null }, errors: [] }, key + ' takes null');
+        assert.strictEqual(validateSettingsPatch({ [key]: 'left' }).errors.length, 1, key + ' refuses text');
+        assert.strictEqual(validateSettingsPatch({ [key]: 5000000 }).errors.length, 1, key + ' refuses a huge number');
+    });
+});
+
 test('the defaults of server.js pass their own rules', () => {
     const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
     const block = src.match(/^let settings = (\{\n[\s\S]*?^\});/m);

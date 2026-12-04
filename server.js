@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const dgram = require('dgram');
 const net = require('net');
+const os = require('os');
 const { validateSettingsPatch, migrateSavedSettings } = require('./lib/settings-schema');
 
 const app = express();
@@ -65,6 +66,10 @@ let settings = {
     colorTheme: 'default',
     autoOpenPresenter: false,
     presenterDisplayId: null,
+    presenterWindowX: null,
+    presenterWindowY: null,
+    presenterWindowW: null,
+    presenterWindowH: null,
     flashTimes: 3,
     visualPresets: [null, null, null, null],
     clockX: 96,
@@ -682,52 +687,26 @@ app.use('/api', (req, res, next) => {
     next();
 });
 
-// --- OPTIONAL PIN PROTECTION ---
-// When a PIN is configured (Settings > Security), control endpoints require it.
-// Read-only endpoints (state, settings, messages, audio, agenda, companion,
-// profile export) stay open so displays and monitoring keep working.
-// Note: req.path here is relative to the '/api' mount (e.g. '/reset').
-const PIN_PROTECTED = [
-    '/start',
-    '/pause',
-    '/toggle_playback',
-    '/reset',
-    '/add',
-    '/mode',
-    '/message',
-    '/messages/add',
-    '/messages/remove',
-    '/messages/edit',
-    '/indicator',
-    '/presets/add',
-    '/presets/remove',
-    '/presets/default/edit',
-    '/audio/upload',
-    '/audio/clear',
-    '/system/logo/upload',
-    '/system/logo/clear',
-    '/agenda/add',
-    '/agenda/remove',
-    '/agenda/edit',
-    '/agenda/start',
-    '/agenda/next',
-    '/agenda/stop',
-    '/agenda/setAutoNext',
-    '/profile/import',
-    '/undo',
-    '/log/clear',
-    '/flash',
-    '/sync/start',
-    '/sync/pause',
-    '/sync/reset',
-    '/sync/follow',
-    '/sync/now',
-    '/sync/test',
-    '/timer2/start',
-    '/timer2/pause',
-    '/timer2/reset',
-    '/timer2/add',
-    '/timer2/mode'
+// --- PIN PROTECTION (on by default once a PIN is configured) ---
+// When a PIN is configured (Settings > Security), every /api endpoint asks for it except the
+// read-only ones listed here, so displays and monitoring keep working. A route that is added
+// later and not listed is protected until someone decides it is safe to open.
+// Paths are relative to the '/api' mount, lower case, without a trailing slash.
+// GET /settings is read-only as well; POST /settings stays protected (see below).
+const READ_ONLY_API = [
+    '/state',
+    '/sync/state',
+    '/messages',
+    '/presets',
+    '/presets/default',
+    '/agenda',
+    '/audio',
+    '/companion',
+    '/log',
+    '/log/export',
+    '/profile/export',
+    '/network',
+    '/settings'
 ];
 
 app.use('/api', (req, res, next) => {
@@ -736,9 +715,8 @@ app.use('/api', (req, res, next) => {
     // Express matches a route without regard to case or a trailing slash, so the check has to
     // compare the path the same way or /api/Settings/ would skip the PIN
     const reqPath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
-    const isSettingsPost = reqPath === '/settings' && req.method === 'POST';
-    const isProtected = isSettingsPost || PIN_PROTECTED.some((p) => reqPath === p || reqPath.startsWith(p + '/'));
-    if (!isProtected) return next();
+    const readsOnly = req.method === 'GET' || req.method === 'HEAD';
+    if (readsOnly && READ_ONLY_API.includes(reqPath)) return next();
 
     const provided = req.query.pin || req.headers['x-pin'] || '';
     if (provided !== pin) {
@@ -1354,6 +1332,34 @@ app.post('/api/settings', (req, res) => {
     res.json(publicSettings());
 });
 
+// Settings saved from inside this process (the Electron main process remembering a window
+// position). It never goes through the PIN, and unlike POST /api/settings it keeps the valid keys
+// and reports the invalid ones, because a window position must not be lost to one bad value.
+function applyInternalSettings(patch) {
+    const checked = validateSettingsPatch(patch || {});
+    if (Object.keys(checked.value).length) {
+        Object.assign(settings, checked.value);
+        rebindOscIfPortChanged();
+        saveSettings();
+        state.settings = publicSettings();
+        broadcast();
+        io.emit('settingsUpdate', publicSettings());
+    }
+    return { value: checked.value, errors: checked.errors };
+}
+
+// --- NETWORK ADDRESS (for the Web Timer link) ---
+app.get('/api/network', (req, res) => {
+    const addresses = [];
+    Object.values(os.networkInterfaces()).forEach((list) => {
+        (list || []).forEach((i) => {
+            // older Node versions report the family as a number
+            if ((i.family === 'IPv4' || i.family === 4) && !i.internal) addresses.push(i.address);
+        });
+    });
+    res.json({ port: Number(PORT), addresses });
+});
+
 // --- INDICATOR API ---
 app.get('/api/indicator', (req, res) => {
     const type = req.query.type;
@@ -1807,7 +1813,7 @@ if (!messagesFile) {
 }
 startListening();
 
-module.exports = { app, io, state, init, getSettings, startListening, get server() { return httpsServer || server; } };
+module.exports = { app, io, state, init, getSettings, startListening, applyInternalSettings, get server() { return httpsServer || server; } };
 
 function getSettings() {
     return settings;
