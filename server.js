@@ -31,7 +31,34 @@ let audioWarningFile = '';
 let audioDangerFile = '';
 let dataDir = __dirname;
 
-let quickMessages = ['Wrap Up Now', 'Q&A Starting', '5 Minutes Left', 'Speak Up'];
+// Quick messages: { text, target } where target is the timer(s) the message goes to when it is
+// triggered without saying otherwise. Files and profiles from before phase 6 hold plain strings,
+// those go to the main timer.
+const MESSAGE_TARGETS = ['main', 'timer2', 'both'];
+const MAX_QUICK_MESSAGES = 5;
+let quickMessages = ['Wrap Up Now', 'Q&A Starting', '5 Minutes Left', 'Speak Up'].map((text) => ({ text, target: 'main' }));
+
+function validMessageTarget(t) {
+    return typeof t === 'string' && MESSAGE_TARGETS.includes(t);
+}
+// list of strings or { text, target } in any mix -> clean [{ text, target }]; texts that are not
+// strings are dropped, a missing or unknown target becomes 'main'
+function normalizeQuickMessages(list) {
+    if (!Array.isArray(list)) return [];
+    const out = [];
+    list.forEach((m) => {
+        if (typeof m === 'string') out.push({ text: m, target: 'main' });
+        else if (m && typeof m === 'object' && typeof m.text === 'string') {
+            out.push({ text: m.text, target: validMessageTarget(m.target) ? m.target : 'main' });
+        }
+    });
+    return out;
+}
+function quickMessageTexts() { return quickMessages.map((m) => m.text); }
+function emitMessages() {
+    io.emit('messagesUpdate', quickMessageTexts());
+    io.emit('messagesFull', quickMessages);
+}
 // one logo per timer, kept as data URLs; the state only carries a version number per logo (0 = none)
 // so the image does not travel in every update, and the pages fetch it from /api/logo/:timer
 let logos = { main: '', timer2: '' };
@@ -194,7 +221,8 @@ function initPersistence() {
     // Messages
     try {
         if (fs.existsSync(messagesFile)) {
-            quickMessages = JSON.parse(fs.readFileSync(messagesFile, 'utf8'));
+            const parsed = JSON.parse(fs.readFileSync(messagesFile, 'utf8'));
+            if (Array.isArray(parsed)) quickMessages = normalizeQuickMessages(parsed);
         } else {
             fs.writeFileSync(messagesFile, JSON.stringify(quickMessages));
         }
@@ -322,7 +350,9 @@ let state = {
         initialTime: 600,
         countupTime: 0,
         isRunning: false,
-        alertLevel: 'normal'
+        alertLevel: 'normal',
+        message: '',
+        showMessage: false
     }
 };
 
@@ -754,6 +784,7 @@ const READ_ONLY_API = [
     '/state',
     '/sync/state',
     '/messages',
+    '/messages/full',
     '/presets',
     '/presets/default',
     '/agenda',
@@ -1221,7 +1252,7 @@ app.get('/api/timer2/add', (req, res) => {
 
 app.get('/api/timer2/mode', (req, res) => {
     const m = req.query.set;
-    if (m !== 'countdown' && m !== 'countup' && m !== 'timeofday') return res.status(400).send('Invalid mode');
+    if (m !== 'countdown' && m !== 'countup' && m !== 'timeofday' && m !== 'logo') return res.status(400).send('Invalid mode');
     state.timer2.mode = m;
     state.timer2.isRunning = false;
     timer2CountdownEnd = null;
@@ -1284,25 +1315,56 @@ app.get('/api/mode', (req, res) => {
     }
 });
 
+// --- MESSAGES ---
+// Every command takes target=main|timer2|both. Without it the command acts on the Main Timer, as
+// before the secondary had messages (the Companion module relies on that). Anything else is a 400.
+function messageTargetFrom(req, fallback = 'main') {
+    const t = req.query.target;
+    if (t === undefined) return fallback;
+    return validMessageTarget(t) ? t : null;
+}
+
+// the timer states a target stands for: Main keeps message/showMessage on the state itself
+function messageStates(target) {
+    const list = [];
+    if (target === 'main' || target === 'both') list.push(state);
+    if (target === 'timer2' || target === 'both') list.push(state.timer2);
+    return list;
+}
+
 app.get('/api/message/toggle', (req, res) => {
-    state.showMessage = !state.showMessage;
+    const target = messageTargetFrom(req);
+    if (!target) return res.status(400).send('Invalid target');
+    const states = messageStates(target);
+    // one timer: flip it. Both: hide both when both are shown, otherwise show both
+    const show = states.length === 1 ? !states[0].showMessage : !states.every((st) => st.showMessage);
+    states.forEach((st) => { st.showMessage = show; });
     broadcast();
-    res.send(state.showMessage ? 'Message Shown' : 'Message Hidden');
+    res.send(show ? 'Message Shown' : 'Message Hidden');
 });
 
 app.get('/api/message/set', (req, res) => {
-    state.message = req.query.text || '';
+    const target = messageTargetFrom(req);
+    if (!target) return res.status(400).send('Invalid target');
+    const text = req.query.text || '';
+    messageStates(target).forEach((st) => { st.message = text; });
     broadcast();
     res.send('Message Set');
 });
 
 app.get('/api/message/trigger', (req, res) => {
+    // without a target the message goes where it was saved to go
+    const explicit = messageTargetFrom(req, null);
+    if (explicit === null && req.query.target !== undefined) return res.status(400).send('Invalid target');
     const index = parseInt(req.query.index);
     if (!isNaN(index) && index >= 0 && index < quickMessages.length) {
         captureUndo();
-        state.message = quickMessages[index];
-        state.showMessage = true;
-        logEvent('message', quickMessages[index]);
+        const msg = quickMessages[index];
+        messageStates(explicit || msg.target).forEach((st) => {
+            st.message = msg.text;
+            st.showMessage = true;
+        });
+        logEvent('message', msg.text);
         broadcast();
         res.send('Message Triggered Live');
     } else {
@@ -1311,7 +1373,9 @@ app.get('/api/message/trigger', (req, res) => {
 });
 
 app.get('/api/message/hide', (req, res) => {
-    state.showMessage = false;
+    const target = messageTargetFrom(req);
+    if (!target) return res.status(400).send('Invalid target');
+    messageStates(target).forEach((st) => { st.showMessage = false; });
     broadcast();
     res.send('Message Hidden');
 });
@@ -1347,17 +1411,21 @@ app.get('/api/logo/:timer', (req, res) => {
     res.type(m[1]).send(Buffer.from(m[2], 'base64'));
 });
 
-app.get('/api/messages', (req, res) => res.json(quickMessages));
+// the strings only (what the pages and the Companion module have always read), and the full list
+app.get('/api/messages', (req, res) => res.json(quickMessageTexts()));
+app.get('/api/messages/full', (req, res) => res.json(quickMessages));
 
 app.get('/api/messages/add', (req, res) => {
     const text = req.query.text;
-    if (quickMessages.length >= 5) {
+    const target = messageTargetFrom(req);
+    if (!target) return res.status(400).send('Invalid target');
+    if (quickMessages.length >= MAX_QUICK_MESSAGES) {
         return res.status(400).send('Max 5 messages');
     }
-    if (text && !quickMessages.includes(text)) {
-        quickMessages.push(text);
+    if (text && !quickMessages.some((m) => m.text === text)) {
+        quickMessages.push({ text, target });
         saveMessages();
-        io.emit('messagesUpdate', quickMessages);
+        emitMessages();
     }
     res.send('Added');
 });
@@ -1367,18 +1435,24 @@ app.get('/api/messages/remove', (req, res) => {
     if (!isNaN(index) && index >= 0 && index < quickMessages.length) {
         quickMessages.splice(index, 1);
         saveMessages();
-        io.emit('messagesUpdate', quickMessages);
+        emitMessages();
     }
     res.send('Removed');
 });
 
+// text and target are both optional, but one of them has to be there
 app.get('/api/messages/edit', (req, res) => {
+    const target = messageTargetFrom(req, null);
+    if (target === null && req.query.target !== undefined) return res.status(400).send('Invalid target');
+    if (req.query.text === undefined && target === null) return res.status(400).send('Missing text or target');
     const index = parseInt(req.query.index);
-    const text = req.query.text || '';
-    if (!isNaN(index) && index >= 0 && index < quickMessages.length && text.trim()) {
-        quickMessages[index] = text;
+    const text = typeof req.query.text === 'string' ? req.query.text : '';
+    if (!isNaN(index) && index >= 0 && index < quickMessages.length) {
+        // a blank text is ignored, as it always was
+        if (text.trim()) quickMessages[index].text = text;
+        if (target) quickMessages[index].target = target;
         saveMessages();
-        io.emit('messagesUpdate', quickMessages);
+        emitMessages();
     }
     res.send('Edited');
 });
@@ -1513,7 +1587,8 @@ app.get('/api/profile/export', (req, res) => {
         profileVersion: 1,
         exportedAt: new Date().toISOString(),
         settings: publicSettings(),
-        quickMessages,
+        quickMessages: quickMessageTexts(),
+        quickMessageTargets: quickMessages.map((m) => m.target),
         logoData: logos.main,
         logo2Data: logos.timer2
     });
@@ -1523,9 +1598,16 @@ app.post('/api/profile/import', (req, res) => {
     if (!req.body) return res.status(400).send('Missing body');
 
     if (Array.isArray(req.body.quickMessages)) {
-        quickMessages = req.body.quickMessages.filter((m) => typeof m === 'string').slice(0, 5);
+        // the destinations go by position in the list as exported; a profile from before phase 6
+        // has none, then every message goes to the main timer
+        const targets = Array.isArray(req.body.quickMessageTargets) ? req.body.quickMessageTargets : [];
+        const imported = [];
+        req.body.quickMessages.forEach((text, i) => {
+            if (typeof text === 'string') imported.push({ text, target: validMessageTarget(targets[i]) ? targets[i] : 'main' });
+        });
+        quickMessages = imported.slice(0, MAX_QUICK_MESSAGES);
         saveMessages();
-        io.emit('messagesUpdate', quickMessages);
+        emitMessages();
     }
 
     // a profile from v3 has no logo2Data: then the second logo stays as it is.
@@ -1783,7 +1865,7 @@ app.get('/api/companion', (req, res) => {
         over_time: overTimeStr,
         mode: state.mode,
         alertLevel: state.alertLevel,
-        messages: quickMessages,
+        messages: quickMessageTexts(),
         agendaActive: state.agendaActive,
         agendaName: state.agendaName,
         agendaTimeLeft: state.agendaTimeLeft,
@@ -1822,7 +1904,8 @@ app.get('/api/log/clear', (req, res) => {
 io.on('connection', (socket) => {
     state.settings = publicSettings();
     socket.emit('stateUpdate', state);
-    socket.emit('messagesUpdate', quickMessages);
+    socket.emit('messagesUpdate', quickMessageTexts());
+    socket.emit('messagesFull', quickMessages);
     socket.emit('settingsUpdate', publicSettings());
     socket.emit('audioUpdate', { audioEnd, audioWarning, audioDanger });
 });

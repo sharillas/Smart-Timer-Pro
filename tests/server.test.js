@@ -897,7 +897,7 @@ test('profile import of a v3.0.1 Resolume or null syncHost leaves the Pixera IP 
 const READ_ONLY_ROUTES = [
     '/api/state', '/api/sync/state', '/api/messages', '/api/presets', '/api/presets/default',
     '/api/agenda', '/api/audio', '/api/companion', '/api/log', '/api/log/export',
-    '/api/profile/export', '/api/network',
+    '/api/profile/export', '/api/network', '/api/messages/full',
 ];
 
 function declaredApiRoutes() {
@@ -1335,4 +1335,351 @@ test('logo.json written by v3 still loads as the main logo', async () => {
         await new Promise((r) => setTimeout(r, 200));
         fs.rmSync(dir, { recursive: true, force: true });
     }
+});
+
+// --- phase 6: messages with a destination, secondary logo mode ---
+
+async function importMessages(texts, targets) {
+    const body = { quickMessages: texts };
+    if (targets) body.quickMessageTargets = targets;
+    const r = await api('/api/profile/import', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.strictEqual(r.status, 200);
+}
+
+async function withMessages(texts, targets, fn) {
+    const saved = (await json('/api/profile/export')).body;
+    await importMessages(texts, targets);
+    await api('/api/message/hide?target=both');
+    await api('/api/message/set?text=&target=both');
+    try {
+        await fn();
+    } finally {
+        await importMessages(saved.quickMessages, saved.quickMessageTargets);
+        await api('/api/message/hide?target=both');
+        await api('/api/message/set?text=&target=both');
+    }
+}
+
+test('a message set and shown on the secondary does not show on the main', async () => {
+    await withMessages([], [], async () => {
+        assert.strictEqual((await api('/api/message/set?text=' + encodeURIComponent('For the stage') + '&target=timer2')).status, 200);
+        assert.strictEqual((await api('/api/message/toggle?target=timer2')).status, 200);
+        let s = (await json('/api/state')).body;
+        assert.strictEqual(s.timer2.message, 'For the stage');
+        assert.strictEqual(s.timer2.showMessage, true);
+        assert.strictEqual(s.message, '');
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual((await json('/api/companion')).body.msg_active, false, 'msg_active is the main only');
+
+        // no target: the Main Timer, exactly as before
+        await api('/api/message/set?text=Main%20text');
+        await api('/api/message/toggle');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.message, 'Main text');
+        assert.strictEqual(s.showMessage, true);
+        assert.strictEqual(s.timer2.message, 'For the stage');
+        assert.strictEqual((await json('/api/companion')).body.msg_active, true);
+
+        await api('/api/message/hide?target=timer2');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.timer2.showMessage, false);
+        assert.strictEqual(s.showMessage, true, 'hiding the secondary leaves the main alone');
+        await api('/api/message/hide');
+        assert.strictEqual((await json('/api/state')).body.showMessage, false);
+    });
+});
+
+test('toggle with target=both shows both, and hide with target=both hides both', async () => {
+    await withMessages([], [], async () => {
+        await api('/api/message/set?text=All&target=both');
+        let s = (await json('/api/state')).body;
+        assert.strictEqual(s.message, 'All');
+        assert.strictEqual(s.timer2.message, 'All');
+
+        let r = await api('/api/message/toggle?target=both');
+        assert.strictEqual(await r.text(), 'Message Shown');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, true);
+        assert.strictEqual(s.timer2.showMessage, true);
+
+        // both shown: toggling hides both
+        r = await api('/api/message/toggle?target=both');
+        assert.strictEqual(await r.text(), 'Message Hidden');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual(s.timer2.showMessage, false);
+
+        // only one shown: toggling shows both
+        await api('/api/message/toggle?target=timer2');
+        await api('/api/message/toggle?target=both');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, true);
+        assert.strictEqual(s.timer2.showMessage, true);
+
+        await api('/api/message/hide?target=both');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual(s.timer2.showMessage, false);
+    });
+});
+
+test('message/trigger without a target uses the saved destination of that message', async () => {
+    await withMessages([], [], async () => {
+        await api('/api/messages/add?text=' + encodeURIComponent('Back stage') + '&target=timer2');
+        await api('/api/messages/add?text=' + encodeURIComponent('Everyone') + '&target=both');
+        await api('/api/messages/add?text=' + encodeURIComponent('Only main'));
+        const full = (await json('/api/messages/full')).body;
+        assert.deepStrictEqual(full, [
+            { text: 'Back stage', target: 'timer2' },
+            { text: 'Everyone', target: 'both' },
+            { text: 'Only main', target: 'main' },
+        ]);
+
+        assert.strictEqual((await api('/api/message/trigger?index=0')).status, 200);
+        let s = (await json('/api/state')).body;
+        assert.strictEqual(s.timer2.message, 'Back stage');
+        assert.strictEqual(s.timer2.showMessage, true);
+        assert.strictEqual(s.showMessage, false);
+        assert.strictEqual(s.message, '');
+
+        await api('/api/message/hide?target=both');
+        await api('/api/message/trigger?index=1');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.message, 'Everyone');
+        assert.strictEqual(s.timer2.message, 'Everyone');
+        assert.ok(s.showMessage && s.timer2.showMessage);
+
+        // an explicit target wins over the saved destination
+        await api('/api/message/hide?target=both');
+        await api('/api/message/trigger?index=0&target=main');
+        s = (await json('/api/state')).body;
+        assert.strictEqual(s.message, 'Back stage');
+        assert.strictEqual(s.showMessage, true);
+        assert.strictEqual(s.timer2.showMessage, false);
+
+        assert.strictEqual((await api('/api/message/trigger?index=9')).status, 400);
+    });
+});
+
+test('a legacy messages.json of strings loads with destination main', async () => {
+    const port = PORT + 4;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-msg-legacy-'));
+    fs.writeFileSync(path.join(dir, 'messages.json'), JSON.stringify(['Wrap Up Now', 'Speak Up']));
+    const child = spawn(process.execPath, ['server.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PORT: String(port), STP_DATA_DIR: dir, HOST: '127.0.0.1' },
+        stdio: 'ignore',
+    });
+    try {
+        let up = false;
+        for (let i = 0; i < 40 && !up; i++) {
+            try {
+                await fetch(`http://127.0.0.1:${port}/api/state`, { signal: AbortSignal.timeout(500) });
+                up = true;
+            } catch (e) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        assert.ok(up, 'second server did not start');
+        const base = `http://127.0.0.1:${port}`;
+        assert.deepStrictEqual(await (await fetch(base + '/api/messages/full')).json(), [
+            { text: 'Wrap Up Now', target: 'main' },
+            { text: 'Speak Up', target: 'main' },
+        ]);
+        assert.deepStrictEqual(await (await fetch(base + '/api/messages')).json(), ['Wrap Up Now', 'Speak Up']);
+        // the new shape is what gets saved
+        await fetch(base + '/api/messages/add?text=Next&target=timer2');
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'messages.json'), 'utf8')), [
+            { text: 'Wrap Up Now', target: 'main' },
+            { text: 'Speak Up', target: 'main' },
+            { text: 'Next', target: 'timer2' },
+        ]);
+    } finally {
+        child.kill();
+        await new Promise((r) => setTimeout(r, 200));
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('GET /api/messages still returns strings', async () => {
+    await withMessages(['One', 'Two'], ['timer2', 'both'], async () => {
+        const r = await json('/api/messages');
+        assert.deepStrictEqual(r.body, ['One', 'Two']);
+        assert.deepStrictEqual((await json('/api/companion')).body.messages, ['One', 'Two']);
+        const full = await json('/api/messages/full');
+        assert.deepStrictEqual(full.body, [{ text: 'One', target: 'timer2' }, { text: 'Two', target: 'both' }]);
+    });
+});
+
+test('messages/edit can change only the destination', async () => {
+    await withMessages(['Keep me'], ['main'], async () => {
+        let r = await api('/api/messages/edit?index=0&target=timer2');
+        assert.strictEqual(r.status, 200);
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [{ text: 'Keep me', target: 'timer2' }]);
+
+        // only the text: the destination stays
+        await api('/api/messages/edit?index=0&text=' + encodeURIComponent('New words'));
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [{ text: 'New words', target: 'timer2' }]);
+
+        // both at once
+        await api('/api/messages/edit?index=0&text=Third&target=both');
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [{ text: 'Third', target: 'both' }]);
+
+        // neither is refused
+        r = await api('/api/messages/edit?index=0');
+        assert.strictEqual(r.status, 400);
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [{ text: 'Third', target: 'both' }]);
+    });
+});
+
+test('quick messages keep the maximum of 5 and the duplicate text rule', async () => {
+    await withMessages([], [], async () => {
+        await api('/api/messages/add?text=A');
+        await api('/api/messages/add?text=A&target=timer2');
+        assert.deepStrictEqual((await json('/api/messages')).body, ['A'], 'the same text is not added twice');
+        for (const t of ['B', 'C', 'D', 'E']) await api('/api/messages/add?text=' + t + '&target=both');
+        assert.strictEqual((await api('/api/messages/add?text=F')).status, 400);
+        assert.strictEqual((await json('/api/messages')).body.length, 5);
+        await api('/api/messages/remove?index=0');
+        assert.deepStrictEqual((await json('/api/messages/full')).body.map((m) => m.text), ['B', 'C', 'D', 'E']);
+    });
+});
+
+test('an invalid target is refused with 400 and changes nothing', async () => {
+    await withMessages(['Fixed'], ['main'], async () => {
+        await api('/api/message/set?text=Before&target=both');
+        const before = (await json('/api/state')).body;
+        const messagesBefore = (await json('/api/messages/full')).body;
+        const bad = [
+            '/api/message/set?text=Nope&target=third',
+            '/api/message/toggle?target=third',
+            '/api/message/hide?target=third',
+            '/api/message/trigger?index=0&target=third',
+            '/api/messages/add?text=Nope&target=third',
+            '/api/messages/edit?index=0&text=Nope&target=third',
+            '/api/message/set?text=Nope&target=',
+            '/api/message/toggle?target=MAIN',
+        ];
+        for (const url of bad) {
+            assert.strictEqual((await api(url)).status, 400, url);
+        }
+        const after = (await json('/api/state')).body;
+        assert.strictEqual(after.message, before.message);
+        assert.strictEqual(after.showMessage, before.showMessage);
+        assert.strictEqual(after.timer2.message, before.timer2.message);
+        assert.strictEqual(after.timer2.showMessage, before.timer2.showMessage);
+        assert.deepStrictEqual((await json('/api/messages/full')).body, messagesBefore);
+    });
+});
+
+test('/api/messages/full is readable with a PIN set; message/set is not', async () => {
+    await postSettings({ apiPin: '5678' });
+    try {
+        assert.strictEqual((await api('/api/messages/full')).status, 200);
+        assert.strictEqual((await api('/api/messages')).status, 200);
+        assert.strictEqual((await api('/api/message/set?text=x&target=timer2')).status, 401);
+        assert.strictEqual((await api('/api/messages/full', { method: 'POST' })).status, 401, 'only the GET is open');
+        assert.strictEqual((await api('/api/message/set?text=x&target=timer2&pin=5678')).status, 200);
+    } finally {
+        await postSettings({ apiPin: '' }, '?pin=5678');
+        await api('/api/message/set?text=&target=both');
+    }
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, false);
+});
+
+test('messages are announced to the pages as strings (messagesUpdate) and as objects (messagesFull)', async () => {
+    await withMessages([], [], async () => {
+        // socket.io-client is not a dependency: speak the wire protocol over a plain WebSocket
+        const ws = new WebSocket(`ws://127.0.0.1:${PORT}/socket.io/?EIO=4&transport=websocket`);
+        const seen = { update: [], full: [] };
+        ws.onmessage = (ev) => {
+            const data = String(ev.data);
+            if (data === '2') return ws.send('3');
+            if (data.startsWith('0')) return ws.send('40');
+            if (!data.startsWith('42')) return;
+            const [name, payload] = JSON.parse(data.slice(2));
+            if (name === 'messagesUpdate') seen.update.push(payload);
+            if (name === 'messagesFull') seen.full.push(payload);
+        };
+        try {
+            await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+            for (let i = 0; i < 20 && !(seen.update.length && seen.full.length); i++) {
+                await new Promise((r) => setTimeout(r, 100));
+            }
+            assert.ok(seen.update.length >= 1 && seen.full.length >= 1, 'both are sent on connect');
+            seen.update.length = 0;
+            seen.full.length = 0;
+            await api('/api/messages/add?text=Ping&target=timer2');
+            for (let i = 0; i < 20 && !(seen.update.length && seen.full.length); i++) {
+                await new Promise((r) => setTimeout(r, 100));
+            }
+            assert.deepStrictEqual(seen.update.at(-1), ['Ping']);
+            assert.deepStrictEqual(seen.full.at(-1), [{ text: 'Ping', target: 'timer2' }]);
+        } finally {
+            ws.close();
+        }
+    });
+});
+
+test('timer2/mode accepts logo and refuses unknown modes', async () => {
+    await api('/api/timer2/mode?set=countdown');
+    await api('/api/timer2/reset?sec=90');
+    await api('/api/timer2/start');
+    try {
+        let r = await api('/api/timer2/mode?set=logo');
+        assert.strictEqual(r.status, 200);
+        let t = (await json('/api/state')).body.timer2;
+        assert.strictEqual(t.mode, 'logo');
+        assert.strictEqual(t.isRunning, false, 'the secondary stops');
+        assert.ok(t.timeLeft > 80 && t.timeLeft <= 90, 'its time is kept, got ' + t.timeLeft);
+        assert.strictEqual(t.initialTime, 90);
+
+        r = await api('/api/timer2/mode?set=agenda');
+        assert.strictEqual(r.status, 400);
+        assert.strictEqual((await api('/api/timer2/mode?set=prestart')).status, 400);
+        assert.strictEqual((await api('/api/timer2/mode')).status, 400);
+        assert.strictEqual((await json('/api/state')).body.timer2.mode, 'logo');
+
+        // a running secondary in logo mode does not tick
+        await api('/api/timer2/start');
+        await new Promise((r) => setTimeout(r, 1300));
+        t = (await json('/api/state')).body.timer2;
+        assert.strictEqual(t.timeLeft, (await json('/api/state')).body.timer2.timeLeft);
+        assert.ok(t.timeLeft > 80);
+    } finally {
+        await api('/api/timer2/mode?set=countdown');
+        await api('/api/timer2/reset?sec=600');
+    }
+});
+
+test('profile export carries quickMessageTargets; import without it sets every destination to main', async () => {
+    await withMessages(['P1', 'P2', 'P3'], ['timer2', 'both', 'main'], async () => {
+        const profile = (await json('/api/profile/export')).body;
+        assert.deepStrictEqual(profile.quickMessages, ['P1', 'P2', 'P3']);
+        assert.deepStrictEqual(profile.quickMessageTargets, ['timer2', 'both', 'main']);
+
+        // the roundtrip keeps the destinations
+        await importMessages(['X'], ['main']);
+        await importMessages(profile.quickMessages, profile.quickMessageTargets);
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [
+            { text: 'P1', target: 'timer2' }, { text: 'P2', target: 'both' }, { text: 'P3', target: 'main' },
+        ]);
+
+        // a profile from v3/v4 has no quickMessageTargets
+        const old = { ...profile };
+        delete old.quickMessageTargets;
+        const r = await api('/api/profile/import', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(old),
+        });
+        assert.strictEqual(r.status, 200);
+        assert.deepStrictEqual((await json('/api/messages/full')).body, [
+            { text: 'P1', target: 'main' }, { text: 'P2', target: 'main' }, { text: 'P3', target: 'main' },
+        ]);
+
+        // an invalid or short list of destinations falls back to main per message
+        await importMessages(['Q1', 'Q2', 'Q3'], ['timer2', 'bogus']);
+        assert.deepStrictEqual((await json('/api/messages/full')).body.map((m) => m.target), ['timer2', 'main', 'main']);
+    });
 });
