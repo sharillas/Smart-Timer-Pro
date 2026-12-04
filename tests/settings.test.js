@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const { SETTINGS_SCHEMA, validateSettingsPatch, migrateSavedSettings } = require('../lib/settings-schema');
 
@@ -171,4 +172,120 @@ test('migrateSavedSettings gives Pixera the host a v3.0.1 file kept in syncHost'
     assert.deepStrictEqual(input, { syncProvider: 'pixera', syncHost: '10.0.0.5', timerX: 3 });
     assert.notStrictEqual(out, input);
     assert.deepStrictEqual(out, { syncProvider: 'pixera', syncHost: '10.0.0.5', timerX: 3, syncPixeraHost: '10.0.0.5' });
+});
+
+// the secondary-timer keys of phase 6 with their default and one valid value, from the brief
+const PHASE6_DEFAULTS = {
+    mainTimerName: '',
+    timer2Name: '',
+    mainTimerEnabled: true,
+    timer2Enabled: true,
+    syncEnabled: true,
+    timer2FontFamily: "'Courier New', monospace",
+    timer2CaptionFont: "'Anton', sans-serif",
+    timer2BgMode: 'color',
+    timer2LogoFit: 'contain',
+    timer2StatusIndicator: 'none',
+    timer2BarX: 10,
+    timer2BarY: 88,
+    timer2BarWidth: 80,
+    timer2BarHeight: 14,
+    timer2SemaforoX: 50,
+    timer2SemaforoY: 88,
+    timer2SemaforoSize: 46,
+    timer2ShowClock: false,
+    timer2ClockX: 96,
+    timer2ClockY: 4
+};
+
+// the default `settings` object of server.js evaluated as a value (server.js is not required:
+// that would start the server)
+function defaultSettingsObject() {
+    const src = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8').replace(/\r\n/g, '\n');
+    const block = src.match(/^let settings = (\{\n[\s\S]*?^\});/m);
+    assert.ok(block, 'expected a "let settings = {...};" object in server.js');
+    return vm.runInNewContext('(' + block[1] + ')');
+}
+
+test('the secondary timer keys have rules (type and limits) and defaults', () => {
+    const defaults = defaultSettingsObject();
+    Object.keys(PHASE6_DEFAULTS).forEach((key) => {
+        assert.ok(SETTINGS_SCHEMA[key], 'missing rule for ' + key);
+        assert.deepStrictEqual(defaults[key], PHASE6_DEFAULTS[key], 'default of ' + key);
+        // the default itself is a valid value
+        assert.deepStrictEqual(validateSettingsPatch({ [key]: PHASE6_DEFAULTS[key] }).errors, [], key);
+    });
+
+    const ok = (patch) => assert.deepStrictEqual(validateSettingsPatch(patch).errors, [], JSON.stringify(patch));
+    const bad = (patch) => assert.strictEqual(validateSettingsPatch(patch).errors.length, 1, JSON.stringify(patch));
+
+    // names: text up to 24 characters
+    ok({ mainTimerName: 'x'.repeat(24) });
+    ok({ timer2Name: 'Keynote' });
+    bad({ mainTimerName: 'x'.repeat(25) });
+    bad({ timer2Name: 'x'.repeat(25) });
+    bad({ timer2Name: 5 });
+    bad({ mainTimerName: null });
+
+    // switches: booleans only
+    ['mainTimerEnabled', 'timer2Enabled', 'syncEnabled', 'timer2ShowClock'].forEach((key) => {
+        ok({ [key]: false });
+        ok({ [key]: true });
+        bad({ [key]: 'yes' });
+        bad({ [key]: 1 });
+    });
+
+    // fonts: text like the main timer's
+    ok({ timer2FontFamily: "'Roboto', sans-serif" });
+    ok({ timer2CaptionFont: "'Bebas Neue', sans-serif" });
+    bad({ timer2FontFamily: 7 });
+    bad({ timer2CaptionFont: 'x'.repeat(256) });
+
+    // enums
+    ok({ timer2BgMode: 'transparent' });
+    bad({ timer2BgMode: 'gradient' });
+    ['contain', 'cover', 'fill'].forEach((v) => ok({ timer2LogoFit: v }));
+    bad({ timer2LogoFit: 'stretch' });
+    ['none', 'bar', 'semaforo'].forEach((v) => ok({ timer2StatusIndicator: v }));
+    bad({ timer2StatusIndicator: 'light' });
+
+    // positions are percentages
+    ['timer2BarX', 'timer2BarY', 'timer2SemaforoX', 'timer2SemaforoY', 'timer2ClockX', 'timer2ClockY'].forEach((key) => {
+        ok({ [key]: 0 });
+        ok({ [key]: 100 });
+        bad({ [key]: -1 });
+        bad({ [key]: 101 });
+        bad({ [key]: 'left' });
+    });
+
+    // sizes
+    ok({ timer2BarWidth: 5 });
+    ok({ timer2BarWidth: 100 });
+    bad({ timer2BarWidth: 4 });
+    bad({ timer2BarWidth: 101 });
+    ok({ timer2BarHeight: 4 });
+    ok({ timer2BarHeight: 60 });
+    bad({ timer2BarHeight: 3 });
+    bad({ timer2BarHeight: 61 });
+    ok({ timer2SemaforoSize: 20 });
+    ok({ timer2SemaforoSize: 120 });
+    bad({ timer2SemaforoSize: 19 });
+    bad({ timer2SemaforoSize: 121 });
+});
+
+test('a settings file from before this phase loads with the new defaults', () => {
+    const defaults = defaultSettingsObject();
+    // what a file written by the previous version holds: none of the new keys
+    const saved = { timerX: 30, timer2X: 70, language: 'pt', syncProvider: 'resolume', syncHost: '10.0.0.5' };
+    Object.keys(PHASE6_DEFAULTS).forEach((key) => assert.ok(!(key in saved), key));
+
+    // the server reads the file as { ...settings, ...migrateSavedSettings(saved) }
+    const loaded = Object.assign({}, defaults, migrateSavedSettings(saved));
+    Object.keys(PHASE6_DEFAULTS).forEach((key) => {
+        assert.deepStrictEqual(loaded[key], PHASE6_DEFAULTS[key], 'new key ' + key + ' falls back to its default');
+    });
+    // what the file did hold is kept
+    assert.strictEqual(loaded.timerX, 30);
+    assert.strictEqual(loaded.timer2X, 70);
+    assert.strictEqual(loaded.language, 'pt');
 });

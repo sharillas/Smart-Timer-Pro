@@ -1051,3 +1051,68 @@ test('applyInternalSettings saves what is valid, ignores the PIN and tells what 
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+// --- switching a timer off while it runs (phase 6) ---
+
+// start each timer through its own endpoint; reset first so the main timer has time to run
+const BUSY_CASES = [
+    { key: 'mainTimerEnabled', timer: 'main', start: ['/api/reset?sec=300', '/api/start'], pause: '/api/pause' },
+    { key: 'timer2Enabled', timer: 'timer2', start: ['/api/timer2/reset?sec=300', '/api/timer2/start'], pause: '/api/timer2/pause' },
+    { key: 'syncEnabled', timer: 'sync', start: ['/api/sync/start'], pause: '/api/sync/pause' },
+];
+
+test('POST /api/settings refuses switching off a running timer and names it', async () => {
+    for (const c of BUSY_CASES) {
+        for (const p of c.start) await api(p);
+        try {
+            const before = await json('/api/settings');
+            assert.strictEqual(before.body[c.key], true, c.key + ' starts on');
+
+            // the refusal is for the whole request: the other valid key must not be stored either
+            const r = await postSettings({ [c.key]: false, timerX: 12 });
+            assert.strictEqual(r.status, 400, c.key);
+            assert.deepStrictEqual(r.body, { error: 'timer_busy', timer: c.timer });
+            const s = await json('/api/settings');
+            assert.strictEqual(s.body[c.key], true, c.key + ' stays on');
+            assert.strictEqual(s.body.timerX, before.body.timerX);
+            assert.notStrictEqual(settingsOnDisk()[c.key], false);
+        } finally {
+            await api(c.pause);
+        }
+        // stopped: the same request goes through
+        const ok = await postSettings({ [c.key]: false });
+        assert.strictEqual(ok.status, 200, c.key + ' after pause');
+        assert.strictEqual(ok.body[c.key], false);
+        assert.strictEqual(settingsOnDisk()[c.key], false);
+        await postSettings({ [c.key]: true });
+    }
+});
+
+test('switching a timer on is never refused', async () => {
+    const originalX = (await json('/api/settings')).body.timerX;
+    for (const c of BUSY_CASES) {
+        for (const p of c.start) await api(p);
+        try {
+            // on while running, and on again (a no-change request), is fine
+            let r = await postSettings({ [c.key]: true });
+            assert.strictEqual(r.status, 200, c.key);
+            assert.strictEqual(r.body[c.key], true);
+            // a running timer does not block other settings either
+            r = await postSettings({ timerX: 41 });
+            assert.strictEqual(r.status, 200, c.key);
+        } finally {
+            await api(c.pause);
+        }
+        // switched off while stopped, then back on while another timer runs
+        await postSettings({ [c.key]: false });
+        for (const p of c.start) await api(p);
+        try {
+            const r = await postSettings({ [c.key]: true });
+            assert.strictEqual(r.status, 200, c.key + ' on while running');
+            assert.strictEqual(r.body[c.key], true);
+        } finally {
+            await api(c.pause);
+        }
+    }
+    await postSettings({ timerX: originalX });
+});

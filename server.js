@@ -100,6 +100,26 @@ let settings = {
     timer2X: 50,
     timer2Y: 50,
     timer2Size: 22,
+    timer2FontFamily: "'Courier New', monospace",
+    timer2CaptionFont: "'Anton', sans-serif",
+    timer2BgMode: 'color',
+    timer2LogoFit: 'contain',
+    timer2StatusIndicator: 'none',
+    timer2BarX: 10,
+    timer2BarY: 88,
+    timer2BarWidth: 80,
+    timer2BarHeight: 14,
+    timer2SemaforoX: 50,
+    timer2SemaforoY: 88,
+    timer2SemaforoSize: 46,
+    timer2ShowClock: false,
+    timer2ClockX: 96,
+    timer2ClockY: 4,
+    mainTimerName: '',
+    timer2Name: '',
+    mainTimerEnabled: true,
+    timer2Enabled: true,
+    syncEnabled: true,
     apiPin: '',
     language: 'en',
     webhookUrl: '',
@@ -1316,6 +1336,15 @@ app.get('/api/messages/edit', (req, res) => {
 // --- SETTINGS API ---
 app.get('/api/settings', (req, res) => res.json(publicSettings()));
 
+// patch: validated settings. -> 'main' | 'timer2' | 'sync' for the first running timer that the
+// patch switches off (its *Enabled key is false), or null when there is none.
+function busyTimerSwitchedOff(patch) {
+    if (patch.mainTimerEnabled === false && state.isRunning) return 'main';
+    if (patch.timer2Enabled === false && state.timer2.isRunning) return 'timer2';
+    if (patch.syncEnabled === false && state.syncTimer.isRunning) return 'sync';
+    return null;
+}
+
 app.post('/api/settings', (req, res) => {
     if (!req.body) return res.status(400).send('Missing body');
     // all or nothing: one unknown key or invalid value refuses the whole request
@@ -1323,6 +1352,9 @@ app.post('/api/settings', (req, res) => {
     if (checked.errors.length) {
         return res.status(400).json({ error: 'invalid_settings', details: checked.errors });
     }
+    // a timer that is running cannot be switched off; switching on is always allowed
+    const busy = busyTimerSwitchedOff(checked.value);
+    if (busy) return res.status(400).json({ error: 'timer_busy', timer: busy });
     Object.assign(settings, checked.value);
     rebindOscIfPortChanged();
     saveSettings();
