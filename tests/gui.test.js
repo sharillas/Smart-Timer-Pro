@@ -584,7 +584,7 @@ test('live monitor time scales with its panel (finding D)', () => {
     const script = inlineScript();
     const start = script.indexOf("socket.on('stateUpdate'");
     const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
-    assert.match(handler, /fitMonitorTime\(\);/, 'the time is fitted on each state update');
+    assert.match(pageFunctionSource('renderMonitor'), /fitMonitorTime\(\);/, 'the time is fitted on each state update (renderMonitor)');
     assert.match(script, /ResizeObserver\(fitMonitorTime\)/, 'the time is fitted again when the panel changes width');
 });
 
@@ -2201,7 +2201,7 @@ function visibilityHarness(settings, lang) {
         getElementById: (id) => els[id] || null,
         querySelectorAll: (sel) => (sel === '[data-i18n]' ? all() : []),
     };
-    const stubs = ['updatePinControls', 'renderApplyBar', 'renderAudioRows', 'updateIndicatorButtons', 'renderOutputs', 'updateStrips'];
+    const stubs = ['updatePinControls', 'renderApplyBar', 'renderAudioRows', 'updateIndicatorButtons', 'renderOutputs', 'updateStrips', 'renderMonitorSelector'];
     const code = [
         'var I18N = I18NRef; var currentSettings = settingsRef; currentSettings.language = lang; var lastState = null;',
         pageVarLine('TIMER_FALLBACK_KEYS'),
@@ -2623,4 +2623,265 @@ test('renderTimerVisibility writes the timer names into the logo cards and the d
     assert.strictEqual(els['msg-target-main'].textContent, 'Keynote');
     assert.strictEqual(els['msg-target-timer2'].textContent, 'Second Timer');
     assert.strictEqual(els['msg-target-both'].textContent, I18N.en.msg_target_both);
+});
+
+// --- phase 6, task 8: the Live Monitor shows the Main or the Secondary timer ---
+
+// the page around the monitor functions, replaced by fakes (elements with a style and a parent, a recorded localStorage)
+function monitorHarness(o) {
+    o = Object.assign({ settings: {}, stored: undefined, storageThrows: false, lang: 'en' }, o);
+    const I18N = i18nTable();
+    const els = {};
+    const make = (id) => {
+        const el = fakeElement(id);
+        el.style = {};
+        el.parentNode = null;
+        el.value = '';
+        el.removeAttribute = (k) => { delete el.attrs[k]; };
+        el.appendChild = (c) => { el.children.push(c); c.parentNode = el; return c; };
+        el.removeChild = (c) => { el.children = el.children.filter((x) => x !== c); c.parentNode = null; return c; };
+        Object.defineProperty(el, 'src', { get: () => el.attrs.src || '', set: (v) => { el.attrs.src = String(v); } });
+        return el;
+    };
+    const doc = {
+        getElementById: (id) => {
+            if (id === 'monitor-clock') return (doc.getElementById('monitor-frame').children.find((c) => c.id === 'monitor-clock')) || null;
+            return (els[id] = els[id] || make(id));
+        },
+        createElement: (tag) => make('<' + tag + '>'),
+    };
+    const store = {};
+    if (o.stored !== undefined) store.stp_monitor_which = o.stored;
+    const storage = {
+        getItem: (k) => { if (o.storageThrows) throw new Error('denied'); return k in store ? store[k] : null; },
+        setItem: (k, v) => { if (o.storageThrows) throw new Error('denied'); store[k] = String(v); },
+    };
+    const names = ['t', 'readMonitorWhich', 'monitorWhichFor', 'setMonitorWhich', 'renderMonitorSelector', 'renderMonitor', 'renderMonitorIndicator',
+        'tickMonitor', 'clockNow', 'monitorClockText', 'formatTimeDisplay'];
+    const code = [
+        'var I18N = I18NRef; var currentSettings = settingsRef; currentSettings.language = lang; var lastState = null;',
+        'var fits = 0; function fitMonitorTime() { fits++; }',
+        pageVarLine('MONITOR_WHICH_KEY'), pageVarLine('TIMER_FALLBACK_KEYS'),
+        names.map(pageFunctionSource).join('\n'),
+        'var monitorWhich = readMonitorWhich();',
+        'return { readMonitorWhich: readMonitorWhich, monitorWhichFor: monitorWhichFor, setMonitorWhich: setMonitorWhich,',
+        'renderMonitorSelector: renderMonitorSelector, renderMonitor: renderMonitor, tickMonitor: tickMonitor,',
+        'getWhich: function() { return monitorWhich; }, setLast: function(s) { lastState = s; }, settings: currentSettings, fits: function() { return fits; } };',
+    ].join('\n');
+    const page = new Function('document', 'localStorage', 'TimerView', 'I18NRef', 'settingsRef', 'lang', code)(doc, storage, TimerView, I18N, o.settings, o.lang);
+    return { page, els, store, doc, I18N, view: (s) => page.renderMonitor(TimerView.timerView(s, page.getWhich())) };
+}
+
+function monitorState(over, settings) {
+    return Object.assign({
+        mode: 'countdown', isRunning: false, alertLevel: 'normal', timeLeft: 123, initialTime: 600, countupTime: 0, activeTime: 123,
+        message: '', showMessage: false, logo: { main: 0, timer2: 0 },
+        settings: Object.assign({ colorNormal: '#111111', timer2ColorNormal: '#222222', timer2ColorDanger: '#ff0000', fontFamily: 'MainFont', timer2FontFamily: 'SecFont' }, settings),
+        timer2: { mode: 'countdown', timeLeft: 45, initialTime: 60, countupTime: 0, isRunning: true, alertLevel: 'danger', message: '', showMessage: false },
+    }, over);
+}
+
+test('the monitor shows the main timer by default and the secondary after setMonitorWhich', () => {
+    const h = monitorHarness();
+    assert.strictEqual(h.page.getWhich(), 'main', 'main is the default');
+    const s = monitorState();
+    h.page.setLast(s);
+    h.view(s);
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:02:03');
+    assert.strictEqual(h.els['monitor-time'].style.color, '#111111');
+    assert.strictEqual(h.els['monitor-time'].style.fontFamily, 'MainFont');
+    h.page.setMonitorWhich('timer2');
+    assert.strictEqual(h.page.getWhich(), 'timer2');
+    assert.strictEqual(h.store.stp_monitor_which, 'timer2', 'the choice is remembered');
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:00:45', 'the frame is drawn again at once, from the secondary');
+    assert.strictEqual(h.els['monitor-time'].style.color, '#ff0000', 'danger colour of the secondary');
+    assert.strictEqual(h.els['monitor-time'].style.fontFamily, 'SecFont');
+    assert.ok(!h.els['monitor-time'].classList.contains('hidden'));
+    // count-up of the secondary shows its own count-up time, main keeps its agenda behaviour (activeTime)
+    h.view(monitorState({ timer2: { mode: 'countup', countupTime: 7, timeLeft: 0, isRunning: true } }));
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:00:07');
+    assert.strictEqual(h.els['monitor-time'].style.color, '#222222');
+    h.page.setMonitorWhich('main');
+    h.view(monitorState({ mode: 'agenda', activeTime: 90, agendaTimeLeft: 1795 }));
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:01:30', 'main in agenda mode: as before');
+    assert.strictEqual(h.els['monitor-time'].style.color, '#111111');
+    h.page.setMonitorWhich('bogus');
+    assert.strictEqual(h.page.getWhich(), 'main', 'an unknown value changes nothing');
+    // a remembered choice is read at load; garbage and a blocked storage fall back to main
+    assert.strictEqual(monitorHarness({ stored: 'timer2' }).page.getWhich(), 'timer2');
+    assert.strictEqual(monitorHarness({ stored: 'sync' }).page.getWhich(), 'main');
+    assert.strictEqual(monitorHarness({ storageThrows: true }).page.getWhich(), 'main');
+    const blocked = monitorHarness({ storageThrows: true });
+    blocked.page.setMonitorWhich('timer2');
+    assert.strictEqual(blocked.page.getWhich(), 'timer2', 'a blocked storage does not stop the switch');
+});
+
+test('the monitor takes the secondary background, bar and clock from its own keys', () => {
+    const h = monitorHarness();
+    const s = monitorState({}, {
+        bgColor: '#000011', timer2BgColor: '#223344', statusIndicator: 'semaforo', timer2StatusIndicator: 'bar',
+        showClock: false, timer2ShowClock: true, timer2ClockX: 30, timer2ClockY: 10,
+    });
+    h.view(s);
+    assert.strictEqual(h.els['monitor-frame'].style.background, '#000011');
+    assert.ok(!h.els['monitor-semaforo'].classList.contains('hidden') && h.els['monitor-bar'].classList.contains('hidden'), 'main: semaforo');
+    assert.strictEqual(h.doc.getElementById('monitor-clock'), null, 'main: no clock');
+    h.page.setMonitorWhich('timer2');
+    h.view(s);
+    assert.strictEqual(h.els['monitor-frame'].style.background, '#223344');
+    assert.ok(!h.els['monitor-bar'].classList.contains('hidden') && h.els['monitor-semaforo'].classList.contains('hidden'), 'secondary: bar');
+    assert.strictEqual(h.els['monitor-bar-fill'].style.width, '75%');
+    assert.ok(h.els['monitor-bar-fill'].classList.contains('danger'), 'the bar follows the alert level of the secondary');
+    const clock = h.doc.getElementById('monitor-clock');
+    assert.ok(clock, 'secondary: clock');
+    assert.strictEqual(clock.style.left, '30%');
+    assert.strictEqual(clock.style.top, '10%');
+    assert.match(clock.textContent, /^\d\d:\d\d:\d\d$/);
+    // semaforo of the secondary and a transparent background
+    const s2 = monitorState({}, { timer2StatusIndicator: 'semaforo', timer2BgMode: 'transparent', timer2ShowClock: true });
+    h.view(s2);
+    assert.strictEqual(h.els['monitor-frame'].style.background, 'transparent');
+    assert.ok(h.els['ml-red'].classList.contains('on-red'), 'danger: red lamp');
+    assert.strictEqual(h.doc.getElementById('monitor-clock').style.left, '96%', 'the default clock position of main');
+    // the clock is only drawn over a countdown or a count-up
+    h.view(monitorState({ timer2: { mode: 'logo' } }, { timer2ShowClock: true }));
+    assert.strictEqual(h.doc.getElementById('monitor-clock'), null, 'no clock over the logo');
+    // back to main: the overlay of the secondary is gone
+    h.page.setMonitorWhich('main');
+    h.view(s);
+    assert.strictEqual(h.doc.getElementById('monitor-clock'), null);
+});
+
+test('the monitor shows the secondary logo or the test pattern in logo mode', () => {
+    const h = monitorHarness();
+    h.page.setMonitorWhich('timer2');
+    h.view(monitorState({ timer2: { mode: 'logo' }, logo: { main: 2, timer2: 4 } }));
+    assert.strictEqual(h.els['monitor-logo'].attrs.src, '/api/logo/timer2?v=4');
+    assert.ok(!h.els['monitor-logo'].classList.contains('hidden') && h.els['monitor-time'].classList.contains('hidden'));
+    h.view(monitorState({ timer2: { mode: 'logo' }, logo: { main: 2, timer2: 0 } }));
+    assert.strictEqual(h.els['monitor-logo'].attrs.src, '/images/testpattern.png', 'no secondary logo: the test pattern, not the main logo');
+    h.view(monitorState({ timer2: { mode: 'countdown', timeLeft: 5 }, logo: { main: 2, timer2: 4 } }));
+    assert.ok(h.els['monitor-logo'].classList.contains('hidden') && !h.els['monitor-time'].classList.contains('hidden'));
+    h.page.setMonitorWhich('main');
+    h.view(monitorState({ mode: 'logo', logo: { main: 2, timer2: 4 } }));
+    assert.strictEqual(h.els['monitor-logo'].attrs.src, '/api/logo/main?v=2');
+    h.view(monitorState({ mode: 'logo' }));
+    assert.strictEqual(h.els['monitor-logo'].attrs.src, '/images/testpattern.png');
+});
+
+test('the message preview follows the selected timer', () => {
+    const h = monitorHarness();
+    const s = monitorState({ message: 'Hello A', showMessage: true, timer2: { mode: 'countdown', timeLeft: 5, message: 'Hello B', showMessage: false } });
+    h.view(s);
+    assert.strictEqual(h.els['msg-text'].textContent, 'Hello A');
+    assert.strictEqual(h.els['msg-badge'].textContent, h.I18N.en.live_on_stage);
+    assert.match(h.els['msg-badge'].className, /badge-live/);
+    h.page.setMonitorWhich('timer2');
+    h.view(s);
+    assert.strictEqual(h.els['msg-text'].textContent, 'Hello B');
+    assert.strictEqual(h.els['msg-badge'].textContent, h.I18N.en.off_air);
+    assert.match(h.els['msg-badge'].className, /badge-off/);
+    h.view(monitorState({ timer2: { mode: 'countdown', timeLeft: 5 } }));
+    assert.strictEqual(h.els['msg-text'].textContent, h.I18N.en.no_message_set, 'no message: the placeholder');
+    // the state of the Messaging card badges is not touched by the monitor
+    assert.strictEqual(h.els['msg-badge-main'], undefined);
+    const body = pageFunctionSource('renderMonitor');
+    assert.doesNotMatch(body, /msg-badge-/);
+});
+
+test('a switched-off timer cannot stay selected in the monitor', () => {
+    const { monitorWhichFor } = new Function('TimerView', pageFunctionSource('monitorWhichFor') + '\nreturn { monitorWhichFor };')(TimerView);
+    assert.strictEqual(monitorWhichFor({}, 'main'), 'main');
+    assert.strictEqual(monitorWhichFor({}, 'timer2'), 'timer2');
+    assert.strictEqual(monitorWhichFor({ timer2Enabled: false }, 'timer2'), 'main');
+    assert.strictEqual(monitorWhichFor({ timer2Enabled: false }, 'main'), 'main');
+    assert.strictEqual(monitorWhichFor({ mainTimerEnabled: false }, 'main'), 'timer2');
+    assert.strictEqual(monitorWhichFor({ mainTimerEnabled: false }, 'timer2'), 'timer2');
+    assert.strictEqual(monitorWhichFor({ mainTimerEnabled: false, timer2Enabled: false }, 'main'), 'main', 'with both off nothing moves');
+    assert.strictEqual(monitorWhichFor(undefined, 'timer2'), 'timer2', 'settings not here yet: nothing moves');
+
+    const h = monitorHarness({ stored: 'timer2' });
+    const s = monitorState({}, { timer2Enabled: false });
+    h.page.setLast(s);
+    h.view(monitorState({}, { timer2Enabled: true }));
+    h.page.renderMonitorSelector({ timer2Enabled: false });
+    assert.strictEqual(h.page.getWhich(), 'main', 'the selection moved to main');
+    assert.ok(h.els['monitor-which-timer2'].classList.contains('hidden'), 'its button is hidden');
+    assert.ok(!h.els['monitor-which-main'].classList.contains('hidden'));
+    assert.strictEqual(h.els['monitor-which-main'].attrs['aria-pressed'], 'true');
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:02:03', 'the monitor was drawn again from main');
+    assert.strictEqual(h.store.stp_monitor_which, 'timer2', 'a forced move is not the choice of the operator');
+    // switching it on again shows the button and keeps the selection
+    h.page.renderMonitorSelector({});
+    assert.ok(!h.els['monitor-which-timer2'].classList.contains('hidden'));
+    assert.strictEqual(h.page.getWhich(), 'main');
+});
+
+test('the selector buttons use the timer names', () => {
+    const h = monitorHarness();
+    h.page.renderMonitorSelector({ mainTimerName: 'Keynote', timer2Name: '  ' });
+    assert.strictEqual(h.els['monitor-which-main'].textContent, 'Keynote');
+    assert.strictEqual(h.els['monitor-which-timer2'].textContent, 'Second Timer', 'a blank name is no name');
+    assert.strictEqual(h.els['monitor-which-main'].attrs['aria-pressed'], 'true');
+    assert.strictEqual(h.els['monitor-which-timer2'].attrs['aria-pressed'], 'false');
+    h.page.setMonitorWhich('timer2');
+    assert.strictEqual(h.els['monitor-which-main'].attrs['aria-pressed'], 'false');
+    assert.strictEqual(h.els['monitor-which-timer2'].attrs['aria-pressed'], 'true');
+    const pt = monitorHarness({ lang: 'pt' });
+    pt.page.renderMonitorSelector({ timer2Name: 'Palco B' });
+    assert.strictEqual(pt.els['monitor-which-main'].textContent, 'Timer Principal');
+    assert.strictEqual(pt.els['monitor-which-timer2'].textContent, 'Palco B');
+    // names are plain text
+    h.page.renderMonitorSelector({ mainTimerName: '<b>x</b>' });
+    assert.strictEqual(h.els['monitor-which-main'].textContent, '<b>x</b>');
+
+    // the markup: a group in the card header with the two buttons
+    const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'index.html'), 'utf8');
+    const group = html.match(/<div class="seg" id="monitor-which"[^>]*>([\s\S]*?)<\/div>/);
+    assert.ok(group, 'the #monitor-which segment exists');
+    assert.match(group[0], /role="group"/);
+    assert.match(group[0], /data-i18n-label="monitor_which_label"/);
+    assert.match(group[1], /<button id="monitor-which-main" onclick="setMonitorWhich\('main'\)" aria-pressed="true">/);
+    assert.match(group[1], /<button id="monitor-which-timer2" onclick="setMonitorWhich\('timer2'\)" aria-pressed="false">/);
+    assert.ok(html.indexOf('id="monitor-which"') < html.indexOf('id="monitor-frame"'), 'it sits above the frame');
+    for (const lang of ['en', 'pt']) {
+        assert.ok(typeof h.I18N[lang].monitor_which_label === 'string' && h.I18N[lang].monitor_which_label !== '', lang + '.monitor_which_label');
+    }
+    assert.notStrictEqual(h.I18N.en.monitor_which_label, h.I18N.pt.monitor_which_label);
+});
+
+test('the stateUpdate handler draws the monitor through renderMonitor and the tick follows the selection', () => {
+    const script = inlineScript();
+    const start = script.indexOf("socket.on('stateUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /renderMonitor\(TimerView\.timerView\(s, monitorWhich\)\);/);
+    assert.doesNotMatch(handler, /monitor-time|monitor-frame|monitor-clock|renderMonitorIndicator|msg-text|msg-badge'/, 'no inline monitor code is left in the handler');
+    assert.match(pageFunctionSource('applyLanguage'), /renderMonitorSelector\(currentSettings\);/);
+    assert.match(script.slice(script.indexOf("socket.on('settingsUpdate'")), /applyLanguage\(\);/);
+
+    // the 1 s tick: time of day and the clock overlay of the selected timer
+    const h = monitorHarness();
+    const s = monitorState({ mode: 'countdown' }, { timer2ShowClock: true });
+    s.timer2.mode = 'timeofday';
+    h.page.setLast(s);
+    h.view(s);
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:02:03');
+    h.page.tickMonitor();
+    assert.strictEqual(h.els['monitor-time'].textContent, '00:02:03', 'main is a countdown: the tick leaves its time alone');
+    h.page.setMonitorWhich('timer2');
+    h.els['monitor-time'].textContent = 'stale';
+    h.page.tickMonitor();
+    assert.match(h.els['monitor-time'].textContent, /^\d\d:\d\d:\d\d$/, 'the secondary in time-of-day mode is refreshed by the tick');
+    const s3 = monitorState({ mode: 'timeofday' }, { showClock: true, timer2ShowClock: true });
+    h.page.setMonitorWhich('main');
+    h.page.setLast(s3);
+    h.view(s3);
+    assert.strictEqual(h.doc.getElementById('monitor-clock'), null, 'no clock over the time of day');
+    const s4 = monitorState({}, { showClock: true });
+    h.page.setLast(s4);
+    h.view(s4);
+    const clock = h.doc.getElementById('monitor-clock');
+    clock.textContent = 'stale';
+    h.page.tickMonitor();
+    assert.match(clock.textContent, /^\d\d:\d\d:\d\d$/, 'the tick refreshes the clock overlay');
 });

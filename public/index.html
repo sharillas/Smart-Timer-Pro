@@ -231,6 +231,10 @@
         /* lists a script fills: no gap in the panel while they are empty */
         .preset-grid:empty, .agenda-timeline:empty, .agenda-list:empty, .quick-msgs:empty { display: none; }
         .mono { font-family: var(--font-mono); }
+        /* the card title and the choice of the timer the monitor shows */
+        .card-head-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+        .card-head-row .seg { max-width: 100%; }
+        .card-head-row .seg button { height: 28px; padding: 0 10px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .monitor-preview {
             width: 100%; aspect-ratio: 16/6; background: #000;
             border-radius: var(--radius-ctl); display: flex; align-items: center; justify-content: center;
@@ -1042,7 +1046,13 @@
                 </div>
 
                 <div class="card">
-                    <div class="card-header" data-i18n="live_monitor">Live Monitor</div>
+                    <div class="card-head-row">
+                        <div class="card-header" data-i18n="live_monitor">Live Monitor</div>
+                        <div class="seg" id="monitor-which" role="group" data-i18n-label="monitor_which_label" aria-label="Timer shown in the monitor">
+                            <button id="monitor-which-main" onclick="setMonitorWhich('main')" aria-pressed="true">Main Timer</button>
+                            <button id="monitor-which-timer2" onclick="setMonitorWhich('timer2')" aria-pressed="false">Second Timer</button>
+                        </div>
+                    </div>
                     <div class="monitor-preview" id="monitor-frame">
                         <img id="monitor-logo" src="" class="hidden">
                         <div class="monitor-time" id="monitor-time">10:00</div>
@@ -2006,6 +2016,7 @@
                 add: 'ADD',
                 display_mode: 'Display Mode',
                 live_monitor: 'Live Monitor',
+                monitor_which_label: 'Timer shown in the monitor',
                 message_preview: 'MESSAGE PREVIEW',
                 agenda: 'Agenda / Rundown',
                 now_playing: 'NOW PLAYING',
@@ -2199,6 +2210,7 @@
                 add: 'ADICIONAR',
                 display_mode: 'Modo de Ecrã',
                 live_monitor: 'Monitor ao Vivo',
+                monitor_which_label: 'Timer mostrado no monitor',
                 message_preview: 'PRÉ-VISUALIZAÇÃO',
                 agenda: 'Agenda / Alinhamento',
                 now_playing: 'A DECORRER',
@@ -2400,6 +2412,7 @@
                 el.setAttribute('aria-label', t(el.getAttribute('data-i18n-label')));
             });
             renderTimerVisibility(currentSettings);
+            renderMonitorSelector(currentSettings);
             updatePinControls();
             renderApplyBar();
             renderAudioRows();
@@ -4447,6 +4460,130 @@
             }
         }
 
+        // --- LIVE MONITOR: Main or Secondary ---
+        var MONITOR_WHICH_KEY = 'stp_monitor_which';
+
+        function readMonitorWhich() {
+            var saved = null;
+            try { saved = localStorage.getItem(MONITOR_WHICH_KEY); } catch (e) { saved = null; }
+            return saved === 'timer2' ? 'timer2' : 'main';
+        }
+        var monitorWhich = readMonitorWhich();
+
+        // the selection stays unless that timer is switched off; then it is the other one
+        function monitorWhichFor(settings, current) {
+            var other = current === 'timer2' ? 'main' : 'timer2';
+            if (!TimerView.timerEnabled(settings, current) && TimerView.timerEnabled(settings, other)) return other;
+            return current;
+        }
+
+        // the buttons carry the timer names; a switched-off timer has no button
+        function renderMonitorSelector(settings) {
+            var next = monitorWhichFor(settings, monitorWhich);
+            var moved = next !== monitorWhich;
+            monitorWhich = next;
+            ['main', 'timer2'].forEach(function(which) {
+                var btn = document.getElementById('monitor-which-' + which);
+                if (!btn) return;
+                btn.textContent = TimerView.timerDisplayName(settings, which, t(TIMER_FALLBACK_KEYS[which]));
+                btn.classList.toggle('hidden', !TimerView.timerEnabled(settings, which));
+                btn.setAttribute('aria-pressed', which === monitorWhich ? 'true' : 'false');
+            });
+            if (moved && lastState) renderMonitor(TimerView.timerView(lastState, monitorWhich));
+        }
+
+        // a click on a button: remembered, and the frame is drawn again at once
+        function setMonitorWhich(which) {
+            if (which !== 'main' && which !== 'timer2') return;
+            monitorWhich = which;
+            try { localStorage.setItem(MONITOR_WHICH_KEY, which); } catch (e) { /* storage blocked: the choice lasts until reload */ }
+            renderMonitorSelector(currentSettings);
+            if (lastState) renderMonitor(TimerView.timerView(lastState, monitorWhich));
+        }
+
+        function monitorClockText() {
+            var now = new Date();
+            return String(now.getHours()).padStart(2, '0') + ':' +
+                String(now.getMinutes()).padStart(2, '0') + ':' +
+                String(now.getSeconds()).padStart(2, '0');
+        }
+
+        // the monitor frame and the message preview, from one TimerView view
+        function renderMonitor(view) {
+            var cfg = view.settings || {};
+            var mt = document.getElementById('monitor-time');
+            var ml = document.getElementById('monitor-logo');
+            var mf = document.getElementById('monitor-frame');
+
+            // clock overlay, over a countdown or a count-up only
+            var mClock = document.getElementById('monitor-clock');
+            if (cfg.showClock && (view.mode === 'countdown' || view.mode === 'countup')) {
+                if (!mClock) {
+                    mClock = document.createElement('div');
+                    mClock.id = 'monitor-clock';
+                    mClock.style.cssText = 'position:absolute;color:#fff;font-family:Orbitron,Courier New,monospace;font-size:13px;font-weight:700;opacity:0.9;z-index:4;letter-spacing:1px;transform:translate(-50%,-50%);';
+                    mf.appendChild(mClock);
+                }
+                mClock.style.left = (cfg.clockX !== undefined ? cfg.clockX : 96) + '%';
+                mClock.style.top = (cfg.clockY !== undefined ? cfg.clockY : 4) + '%';
+                mClock.textContent = monitorClockText();
+            } else if (mClock && mClock.parentNode) {
+                mClock.parentNode.removeChild(mClock);
+            }
+
+            mt.style.fontFamily = cfg.fontFamily || "'Courier New', monospace";
+            mf.style.background = cfg.bgMode === 'transparent' ? 'transparent' : (cfg.bgColor || '#000000');
+
+            if (view.mode === 'logo') {
+                mt.classList.add('hidden');
+                var monitorLogo = view.logoUrl || '/images/testpattern.png';
+                if (ml.getAttribute('src') !== monitorLogo) ml.src = monitorLogo;
+                ml.classList.remove('hidden');
+            } else {
+                mt.classList.remove('hidden');
+                ml.classList.add('hidden');
+                if (view.mode === 'timeofday') {
+                    mt.textContent = clockNow();
+                    mt.style.color = cfg.colorNormal || '#10b981';
+                } else {
+                    mt.textContent = formatTimeDisplay(cfg, view.activeTime);
+                    if (view.mode === 'countdown') {
+                        if (view.alertLevel === 'expired') mt.style.color = cfg.colorExpired || '#ef4444';
+                        else if (view.alertLevel === 'danger') mt.style.color = cfg.colorDanger || '#f97316';
+                        else if (view.alertLevel === 'warning') mt.style.color = cfg.colorWarning || '#f59e0b';
+                        else mt.style.color = cfg.colorNormal || '#10b981';
+                    } else {
+                        mt.style.color = cfg.colorNormal || '#10b981';
+                    }
+                }
+            }
+            fitMonitorTime();
+            renderMonitorIndicator(view);
+
+            // Message Preview of the same timer
+            document.getElementById('msg-text').textContent = view.message || t('no_message_set');
+            var badge = document.getElementById('msg-badge');
+            if (view.showMessage) {
+                badge.textContent = t('live_on_stage');
+                badge.className = 'msg-badge badge-live';
+            } else {
+                badge.textContent = t('off_air');
+                badge.className = 'msg-badge badge-off';
+            }
+        }
+
+        // every second: the time of day and the clock overlay of the selected timer
+        function tickMonitor() {
+            if (!lastState) return;
+            var view = TimerView.timerView(lastState, monitorWhich);
+            if (view.mode === 'timeofday') {
+                var mt = document.getElementById('monitor-time');
+                if (mt) mt.textContent = clockNow();
+            }
+            var mClock = document.getElementById('monitor-clock');
+            if (mClock) mClock.textContent = monitorClockText();
+        }
+
         // --- TIMER STRIPS (time colour, state badge, progress and start time of each timer) ---
         function clockNow() {
             return new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -4573,26 +4710,6 @@
             updateSyncCard(s);
             updateTimer2Card(s);
 
-            // Clock overlay in monitor preview
-            var mClock = document.getElementById('monitor-clock');
-            if (cfg.showClock && (s.mode === 'countdown' || s.mode === 'countup')) {
-                if (!mClock) {
-                    mClock = document.createElement('div');
-                    mClock.id = 'monitor-clock';
-                    mClock.style.cssText = 'position:absolute;color:#fff;font-family:Orbitron,Courier New,monospace;font-size:13px;font-weight:700;opacity:0.9;z-index:4;letter-spacing:1px;transform:translate(-50%,-50%);';
-                    document.getElementById('monitor-frame').appendChild(mClock);
-                }
-                mClock.style.left = (cfg.clockX !== undefined ? cfg.clockX : 96) + '%';
-                mClock.style.top = (cfg.clockY !== undefined ? cfg.clockY : 4) + '%';
-                var mnow = new Date();
-                mClock.textContent =
-                    String(mnow.getHours()).padStart(2, '0') + ':' +
-                    String(mnow.getMinutes()).padStart(2, '0') + ':' +
-                    String(mnow.getSeconds()).padStart(2, '0');
-            } else if (mClock && mClock.parentNode) {
-                mClock.parentNode.removeChild(mClock);
-            }
-
             // Agenda current session
             var agCurrent = document.getElementById('agenda-current');
             var agName = document.getElementById('agenda-current-name');
@@ -4607,61 +4724,9 @@
             agendaState = { agendaActive: !!s.agendaActive, agendaIndex: s.agendaIndex };
             renderAgendaTimeline();
 
-            // Monitor time
-            var mt = document.getElementById('monitor-time');
-            var ml = document.getElementById('monitor-logo');
-            var mf = document.getElementById('monitor-frame');
-            if (mt) {
-                mt.style.fontFamily = cfg.fontFamily || "'Courier New', monospace";
-            }
-            if (mf) {
-                if (cfg.bgMode === 'transparent') {
-                    mf.style.background = 'transparent';
-                } else {
-                    mf.style.background = cfg.bgColor || '#000000';
-                }
-            }
-
-            if (s.mode === 'logo') {
-                mt.classList.add('hidden');
-                var monitorLogo = TimerView.logoUrl(s, 'main') || '/images/testpattern.png';
-                if (ml.getAttribute('src') !== monitorLogo) ml.src = monitorLogo;
-                ml.classList.remove('hidden');
-            } else {
-                mt.classList.remove('hidden');
-                ml.classList.add('hidden');
-
-                if (s.mode === 'timeofday') {
-                    mt.textContent = new Date().toLocaleTimeString('en-US', {hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit'});
-                    mt.style.color = cfg.colorNormal || '#10b981';
-                } else {
-                    mt.textContent = formatTimeDisplay(cfg, s.activeTime);
-                    if (s.mode === 'countdown') {
-                        if (s.alertLevel === 'expired') mt.style.color = cfg.colorExpired || '#ef4444';
-                        else if (s.alertLevel === 'danger') mt.style.color = cfg.colorDanger || '#f97316';
-                        else if (s.alertLevel === 'warning') mt.style.color = cfg.colorWarning || '#f59e0b';
-                        else mt.style.color = cfg.colorNormal || '#10b981';
-                    } else {
-                        mt.style.color = cfg.colorNormal || '#10b981';
-                    }
-                }
-            }
-
-            fitMonitorTime();
-
-            // Monitor indicator (bar/semaforo)
-            renderMonitorIndicator(s);
-
-            // Message
-            document.getElementById('msg-text').textContent = s.message || t('no_message_set');
-            var badge = document.getElementById('msg-badge');
-            if (s.showMessage) {
-                badge.textContent = t('live_on_stage');
-                badge.className = 'msg-badge badge-live';
-            } else {
-                badge.textContent = t('off_air');
-                badge.className = 'msg-badge badge-off';
-            }
+            // Live Monitor: the selected timer (Main or Secondary), drawn from its normalized view
+            monitorWhich = monitorWhichFor(cfg, monitorWhich);
+            renderMonitor(TimerView.timerView(s, monitorWhich));
             // the Messaging card: one badge per timer and the button of the selected destination
             renderMessageBadges(s);
 
@@ -4960,21 +5025,10 @@
         // --- CONNECTION BANNER ---
         var lastState = null;
         setInterval(function() {
+            tickMonitor();
             if (lastState && lastState.mode === 'timeofday') {
-                var mt = document.getElementById('monitor-time');
-                if (mt) {
-                    mt.textContent = new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                }
                 var stripTime = document.getElementById('strip-main-time');
                 if (stripTime) stripTime.textContent = clockNow();
-            }
-            var mClock = document.getElementById('monitor-clock');
-            if (mClock) {
-                var now = new Date();
-                mClock.textContent =
-                    String(now.getHours()).padStart(2, '0') + ':' +
-                    String(now.getMinutes()).padStart(2, '0') + ':' +
-                    String(now.getSeconds()).padStart(2, '0');
             }
         }, 1000);
 
