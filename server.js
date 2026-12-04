@@ -6,6 +6,7 @@ const path = require('path');
 const fs = require('fs');
 const dgram = require('dgram');
 const net = require('net');
+const { validateSettingsPatch } = require('./lib/settings-schema');
 
 const app = express();
 app.use(express.json({ limit: '50mb' }));
@@ -1257,7 +1258,12 @@ app.get('/api/settings', (req, res) => res.json(publicSettings()));
 
 app.post('/api/settings', (req, res) => {
     if (!req.body) return res.status(400).send('Missing body');
-    Object.assign(settings, req.body);
+    // all or nothing: one unknown key or invalid value refuses the whole request
+    const checked = validateSettingsPatch(req.body);
+    if (checked.errors.length) {
+        return res.status(400).json({ error: 'invalid_settings', details: checked.errors });
+    }
+    Object.assign(settings, checked.value);
     saveSettings();
     state.settings = publicSettings();
     broadcast();
@@ -1361,7 +1367,9 @@ app.post('/api/profile/import', (req, res) => {
     }
 
     if (req.body.settings && typeof req.body.settings === 'object') {
-        Object.assign(settings, req.body.settings);
+        // a profile from an older version may carry keys that no longer exist or values that are
+        // no longer valid: those are left out, the rest is imported
+        Object.assign(settings, validateSettingsPatch(req.body.settings).value);
         saveSettings();
     }
 

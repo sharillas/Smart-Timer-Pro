@@ -186,7 +186,8 @@ test('external sync settings roundtrip', async () => {
     const s = await json('/api/settings');
     assert.strictEqual(s.body.syncProvider, 'resolume');
     assert.strictEqual(s.body.syncHost, '10.0.0.5');
-    assert.strictEqual(s.body.syncPort, '8080');
+    // a number sent as text is stored as a number
+    assert.strictEqual(s.body.syncPort, 8080);
     assert.strictEqual(s.body.syncTarget, 'column');
 });
 
@@ -414,4 +415,176 @@ test('PIN protection', async () => {
     assert.strictEqual(r.status, 200);
     r = await api('/api/reset?sec=5');
     assert.strictEqual(r.status, 200);
+});
+
+function postSettings(body, query = '') {
+    return json('/api/settings' + query, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
+}
+
+function settingsOnDisk() {
+    const file = path.join(dataDir, 'settings.json');
+    return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+}
+
+test('POST /api/settings with an unknown key returns 400 and saves nothing', async () => {
+    const before = await json('/api/settings');
+    assert.notStrictEqual(before.body.timerX, 33);
+
+    const r = await postSettings({ timerX: 33, showClock: !before.body.showClock, prestartLabel: 'STARTS IN' });
+    assert.strictEqual(r.status, 400);
+    assert.strictEqual(r.body.error, 'invalid_settings');
+    assert.deepStrictEqual(r.body.details, ['unknown setting: prestartLabel']);
+
+    const s = await json('/api/settings');
+    assert.ok(!('prestartLabel' in s.body), 'the unknown key must not be stored');
+    assert.strictEqual(s.body.timerX, before.body.timerX, 'the valid keys of a refused request must not be stored');
+    assert.strictEqual(s.body.showClock, before.body.showClock);
+    assert.ok(!('prestartLabel' in settingsOnDisk()));
+
+    // an invalid value refuses the request the same way
+    const bad = await postSettings({ timerY: 40, timerX: 500, showHours: 'yes' });
+    assert.strictEqual(bad.status, 400);
+    assert.strictEqual(bad.body.error, 'invalid_settings');
+    assert.strictEqual(bad.body.details.length, 2);
+    assert.ok(bad.body.details[0].startsWith('invalid value for timerX: '));
+    assert.ok(bad.body.details[1].startsWith('invalid value for showHours: '));
+    const after = await json('/api/settings');
+    assert.strictEqual(after.body.timerY, before.body.timerY);
+    assert.strictEqual(after.body.showHours, before.body.showHours);
+});
+
+test('POST /api/settings saves zero', async () => {
+    const before = await json('/api/settings');
+    const r = await postSettings({ timerX: 0, clockY: '0' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.timerX, 0, 'the answer is still the public settings');
+    assert.strictEqual(r.body.apiPin, undefined);
+
+    const s = await json('/api/settings');
+    assert.strictEqual(s.body.timerX, 0);
+    assert.strictEqual(s.body.clockY, 0);
+    assert.strictEqual(settingsOnDisk().timerX, 0);
+
+    await postSettings({ timerX: before.body.timerX, clockY: before.body.clockY });
+});
+
+test('POST /api/settings with an empty apiPin removes the PIN', async () => {
+    let r = await postSettings({ apiPin: '4321' });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.apiPinEnabled, true);
+
+    // without the current PIN nothing changes
+    r = await api('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ apiPin: '' }),
+    });
+    assert.strictEqual(r.status, 401);
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, true);
+
+    r = await postSettings({ apiPin: '' }, '?pin=4321');
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.body.apiPinEnabled, false);
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, false);
+    assert.strictEqual((await api('/api/reset?sec=5')).status, 200);
+});
+
+test('profile import ignores unknown settings keys', async () => {
+    const exported = await json('/api/profile/export');
+    const original = exported.body.settings;
+    const profile = JSON.parse(JSON.stringify(exported.body));
+    profile.settings.prestartLabel = 'STARTS IN';
+    profile.settings.timerX = 500;
+    profile.settings.timerY = original.timerY === 40 ? 41 : 40;
+    profile.settings.agenda = [{ name: 'Imported', seconds: 90 }];
+
+    const r = await api('/api/profile/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(profile),
+    });
+    assert.strictEqual(r.status, 200);
+
+    const s = await json('/api/settings');
+    assert.ok(!('prestartLabel' in s.body), 'an old key must not be stored');
+    assert.strictEqual(s.body.timerX, original.timerX, 'an invalid value is left as it was');
+    assert.strictEqual(s.body.timerY, profile.settings.timerY, 'the valid keys are imported');
+    assert.deepStrictEqual(s.body.agenda, [{ name: 'Imported', seconds: 90 }], 'the agenda travels in the profile');
+    const disk = settingsOnDisk();
+    assert.ok(!('prestartLabel' in disk));
+    assert.ok(!('apiPinEnabled' in disk), 'apiPinEnabled is part of the export only');
+
+    // put the settings back
+    await api('/api/profile/import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(exported.body),
+    });
+    assert.strictEqual((await json('/api/settings')).body.timerY, original.timerY);
+});
+
+test('a settings file written by v3.0.1 still loads at startup', async () => {
+    // what an old installation can have on disk: a key that no longer exists, a key left by an
+    // old profile import, numbers stored as text and a value outside today's limits
+    const saved = {
+        colorNormal: '#22d3ee',
+        timerSize: 30,
+        syncPort: '8080',
+        flashTimes: '6',
+        warningThreshold: 3,
+        prestartLabel: 'STARTS IN',
+        apiPinEnabled: false,
+        agenda: [{ name: 'Opening', seconds: 300 }],
+        hotkeys: { toggle: 'Space', reset: 'KeyR', message: 'KeyM' },
+    };
+    const oldDir = fs.mkdtempSync(path.join(os.tmpdir(), 'stp-test-old-'));
+    fs.writeFileSync(path.join(oldDir, 'settings.json'), JSON.stringify(saved));
+    const port = PORT + 2;
+    const base = `http://127.0.0.1:${port}`;
+    const proc = spawn(process.execPath, ['server.js'], {
+        cwd: path.join(__dirname, '..'),
+        env: { ...process.env, PORT: String(port), STP_DATA_DIR: oldDir, HOST: '127.0.0.1' },
+        stdio: 'ignore',
+    });
+    try {
+        let up = false;
+        for (let i = 0; i < 40 && !up; i++) {
+            try {
+                await fetch(base + '/api/state', { signal: AbortSignal.timeout(500) });
+                up = true;
+            } catch (e) {
+                await new Promise((r) => setTimeout(r, 250));
+            }
+        }
+        assert.ok(up, 'the server must start with the old file');
+
+        // loading does not validate: everything in the file is still there
+        let s = await (await fetch(base + '/api/settings')).json();
+        assert.strictEqual(s.colorNormal, '#22d3ee');
+        assert.strictEqual(s.timerSize, 30);
+        assert.strictEqual(s.syncPort, '8080');
+        assert.strictEqual(s.warningThreshold, 3);
+        assert.strictEqual(s.prestartLabel, 'STARTS IN');
+        assert.deepStrictEqual(s.agenda, saved.agenda);
+        assert.strictEqual(s.timerX, 50, 'keys missing from the file keep their default');
+
+        // and a valid change is accepted on top of it, without dropping what was loaded
+        const r = await fetch(base + '/api/settings', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ timerX: 20 }),
+        });
+        assert.strictEqual(r.status, 200);
+        const disk = JSON.parse(fs.readFileSync(path.join(oldDir, 'settings.json'), 'utf8'));
+        assert.strictEqual(disk.timerX, 20);
+        assert.strictEqual(disk.colorNormal, '#22d3ee');
+        assert.deepStrictEqual(disk.agenda, saved.agenda);
+    } finally {
+        proc.kill();
+        fs.rmSync(oldDir, { recursive: true, force: true });
+    }
 });
