@@ -353,6 +353,13 @@
         }
         /* message field and SHOW/HIDE on one row; the button drops below in a narrow panel */
         .msg-row { display: flex; flex-wrap: wrap; gap: 8px; }
+        .msg-dest-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+        .msg-dest-row .seg { flex-wrap: wrap; max-width: 100%; }
+        .msg-dest-row .seg button { height: 32px; padding: 0 10px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        /* one live badge per timer */
+        .msg-live { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+        .msg-live-item { display: inline-flex; align-items: center; gap: 8px; }
+        .msg-live .strip-tag { width: 22px; height: 22px; font-size: 12px; }
         .msg-input {
             flex: 999 1 170px; min-width: 0; height: 40px; background: var(--input-bg); border: 1px solid var(--border);
             border-radius: var(--radius-ctl); color: var(--text); padding: 0 12px; font-size: 14px;
@@ -373,9 +380,21 @@
             letter-spacing: 0.02em; white-space: nowrap;
         }
         .quick-msgs { display: flex; flex-direction: column; gap: 8px; }
-        .msg-bank-wrapper { position: relative; }
+        .msg-bank-wrapper { position: relative; display: flex; align-items: stretch; gap: 6px; }
+        .msg-bank-wrapper .inline-edit { flex: 1 1 auto; min-width: 0; width: auto; }
+        /* where a quick message goes: A, B or A+B; a click moves it to the next one */
+        .msg-dest {
+            flex: none; width: 46px; height: 40px; padding: 0; border: 1px solid var(--border);
+            border-radius: var(--radius-ctl); background: transparent; color: var(--text-dim);
+            font: 700 12px var(--font-ui); letter-spacing: 0.02em; cursor: pointer;
+        }
+        .msg-dest.dest-main { color: var(--tag-a); border-color: var(--tag-a); }
+        .msg-dest.dest-timer2 { color: var(--tag-b); border-color: var(--tag-b); }
+        .msg-dest.dest-both { color: var(--text); border-color: var(--text-dim); }
+        .msg-dest:hover { background: var(--accent-glow); }
+        .msg-dest:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
         .msg-bank-item {
-            width: 100%; height: 40px; background: transparent; border: 1px solid var(--border);
+            flex: 1 1 auto; min-width: 0; height: 40px; background: transparent; border: 1px solid var(--border);
             padding: 0 60px 0 12px; border-radius: var(--radius-ctl); color: var(--text);
             font-weight: 500; cursor: pointer; transition: all 0.15s;
             position: relative; text-align: left; font-size: 13px;
@@ -432,6 +451,11 @@
             align-items: center; justify-content: center; overflow: hidden; position: relative;
         }
         .logo-upload { flex: 1; min-width: 0; }
+        .logo-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+        .logo-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+        .logo-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+        .logo-head .strip-tag { width: 22px; height: 22px; font-size: 12px; }
+        .logo-name { min-width: 0; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .logo-preview img { max-width: 80%; max-height: 80%; object-fit: contain; }
         .logo-empty { color: var(--text-dim); font-size: 11px; letter-spacing: 1px; }
         .hidden { display: none !important; }
@@ -847,9 +871,15 @@
                                 <button onclick="timer2Mode('countdown')" id="timer2-mode-countdown" aria-pressed="true">Countdown</button>
                                 <button onclick="timer2Mode('countup')" id="timer2-mode-countup" aria-pressed="false">Count-Up</button>
                                 <button onclick="timer2Mode('timeofday')" id="timer2-mode-timeofday" aria-pressed="false">Time of Day</button>
+                                <button onclick="timer2Mode('logo')" id="timer2-mode-logo" aria-pressed="false">Logo</button>
                             </div>
                             <input type="text" id="timer2-input" placeholder="HH:MM:SS" class="custom-input strip-input" aria-label="Second timer time">
                             <button onclick="timer2Set()" class="btn-set" data-i18n="set">SET</button>
+                        </div>
+                        <div class="strip-row">
+                            <button id="btn-bar2" onclick="toggleIndicator2('bar')" class="chip-toggle" aria-pressed="false" data-i18n="ind_bar">Loading bar</button>
+                            <button id="btn-semaforo2" onclick="toggleIndicator2('semaforo')" class="chip-toggle" aria-pressed="false" data-i18n="ind_semaforo">Semáforo</button>
+                            <button id="btn-clock2" onclick="toggleClock2()" class="chip-toggle" aria-pressed="false" data-i18n="ind_clock">Clock</button>
                         </div>
                         <div class="strip-row out-row">
                             <span class="strip-label" data-i18n="strip_output">Output</span>
@@ -952,9 +982,21 @@
 
                 <div class="card">
                     <div class="card-header" data-i18n="messaging">Messaging Control</div>
+                    <div class="msg-dest-row">
+                        <span class="strip-label" data-i18n="msg_send_to">Send to</span>
+                        <div class="seg" id="msg-target" role="group" data-i18n-label="msg_send_to" aria-label="Send to">
+                            <button id="msg-target-main" onclick="setMessageTarget('main')" aria-pressed="true">Main Timer</button>
+                            <button id="msg-target-timer2" onclick="setMessageTarget('timer2')" aria-pressed="false">Second Timer</button>
+                            <button id="msg-target-both" onclick="setMessageTarget('both')" aria-pressed="false">A + B</button>
+                        </div>
+                    </div>
                     <div class="msg-row">
                         <input type="text" id="msg-input" class="msg-input" data-i18n-ph="msg_placeholder" placeholder="Type custom message..." oninput="updateMessage()">
                         <button id="btn-msg-toggle" title="Atalho: M" onclick="toggleMessage()" class="btn-toggle btn-msg-hide" data-i18n="show_message">SHOW MESSAGE</button>
+                    </div>
+                    <div class="msg-live">
+                        <span class="msg-live-item"><span class="strip-tag tag-a" aria-hidden="true">A</span><span id="msg-badge-main" class="msg-badge badge-off" data-i18n="off_air">OFF AIR</span></span>
+                        <span class="msg-live-item"><span class="strip-tag tag-b" aria-hidden="true">B</span><span id="msg-badge-timer2" class="msg-badge badge-off" data-i18n="off_air">OFF AIR</span></span>
                     </div>
                     <div class="bank-header">
                         <div class="card-header"><span data-i18n="quick_messages">Quick Messages</span> <span id="msg-count" class="card-count">(0/5)</span></div>
@@ -971,14 +1013,31 @@
 
                 <div class="card">
                     <div class="card-header" data-i18n="event_logo">Event Logo</div>
-                    <div class="logo-preview" id="logo-container">
-                        <span class="logo-empty" id="logo-empty" data-i18n="no_logo">No Logo Uploaded</span>
-                        <img id="logo-img" src="" class="hidden">
-                    </div>
-                    <div class="custom-row">
-                        <input type="file" id="logo-input" accept="image/*" class="hidden" onchange="uploadLogo(this)">
-                        <button onclick="document.getElementById('logo-input').click()" class="btn-primary logo-upload" data-i18n="upload_logo">UPLOAD LOGO</button>
-                        <button onclick="clearLogo()" class="btn-danger" aria-label="Remove logo">✕</button>
+                    <div class="logo-list">
+                        <div class="logo-block">
+                            <div class="logo-head"><span class="strip-tag tag-a" aria-hidden="true">A</span><span class="logo-name" id="logo-name-main" data-i18n="strip_main">Main Timer</span></div>
+                            <div class="logo-preview" id="logo-container">
+                                <span class="logo-empty" id="logo-empty" data-i18n="no_logo">No Logo Uploaded</span>
+                                <img id="logo-img" class="hidden" alt="">
+                            </div>
+                            <div class="custom-row">
+                                <input type="file" id="logo-input" accept="image/*" class="hidden" onchange="uploadLogo(this, 'main')">
+                                <button onclick="document.getElementById('logo-input').click()" class="btn-primary logo-upload" data-i18n="upload_logo">UPLOAD LOGO</button>
+                                <button onclick="clearLogo('main')" class="btn-danger" aria-label="Remove logo" data-i18n-label="remove_logo">✕</button>
+                            </div>
+                        </div>
+                        <div class="logo-block">
+                            <div class="logo-head"><span class="strip-tag tag-b" aria-hidden="true">B</span><span class="logo-name" id="logo-name-timer2" data-i18n="second_timer">Second Timer</span></div>
+                            <div class="logo-preview" id="logo2-container">
+                                <span class="logo-empty" id="logo2-empty" data-i18n="no_logo">No Logo Uploaded</span>
+                                <img id="logo2-img" class="hidden" alt="">
+                            </div>
+                            <div class="custom-row">
+                                <input type="file" id="logo2-input" accept="image/*" class="hidden" onchange="uploadLogo(this, 'timer2')">
+                                <button onclick="document.getElementById('logo2-input').click()" class="btn-primary logo-upload" data-i18n="upload_logo">UPLOAD LOGO</button>
+                                <button onclick="clearLogo('timer2')" class="btn-danger" aria-label="Remove logo" data-i18n-label="remove_logo">✕</button>
+                            </div>
+                        </div>
                     </div>
                 </div>
 
@@ -1975,6 +2034,11 @@
                 add_quick_message: '+ ADD QUICK MESSAGE',
                 live_on_stage: 'LIVE ON STAGE',
                 off_air: 'OFF AIR',
+                msg_send_to: 'Send to',
+                msg_target_both: 'A + B',
+                msg_dest_title: 'Goes to {timers}. Click to change.',
+                clear_logo_confirm: 'Remove the logo of {timer}?',
+                remove_logo: 'Remove logo',
                 no_message_set: 'No message set',
                 settings_title: 'SETTINGS',
                 done: 'DONE',
@@ -2163,6 +2227,11 @@
                 add_quick_message: '+ ADICIONAR MENSAGEM',
                 live_on_stage: 'EM DIRETO NO PALCO',
                 off_air: 'FORA DO AR',
+                msg_send_to: 'Enviar para',
+                msg_target_both: 'A + B',
+                msg_dest_title: 'Vai para {timers}. Clica para mudar.',
+                clear_logo_confirm: 'Remover o logótipo de {timer}?',
+                remove_logo: 'Remover logótipo',
                 no_message_set: 'Sem mensagem definida',
                 settings_title: 'DEFINIÇÕES',
                 done: 'CONCLUÍDO',
@@ -2340,7 +2409,11 @@
             var pause = document.getElementById('btn-pause');
             if (pause && !pause.classList.contains('hidden')) pause.textContent = t('pause');
             renderOutputs();
-            if (lastState) updateStrips(lastState);
+            if (lastState) {
+                updateStrips(lastState);
+                renderMessageBadges(lastState);
+                refreshQuickMessages();
+            }
         }
 
         // --- DISPLAY SELECTION ---
@@ -3184,6 +3257,16 @@
             });
             var target = document.getElementById('preset-target');
             if (target) target.textContent = TimerView.timerDisplayName(settings, 'main', t(TIMER_FALLBACK_KEYS.main));
+            // the logo cards and the "Send to" buttons call the timers by the same names
+            ['main', 'timer2'].forEach(function(which) {
+                var name = TimerView.timerDisplayName(settings, which, t(TIMER_FALLBACK_KEYS[which]));
+                var logoName = document.getElementById('logo-name-' + which);
+                if (logoName) logoName.textContent = name;
+                var pick = document.getElementById('msg-target-' + which);
+                if (pick) pick.textContent = name;
+            });
+            var both = document.getElementById('msg-target-both');
+            if (both) both.textContent = t('msg_target_both');
         }
 
         // the change count and the two buttons; they are disabled while there is nothing to apply
@@ -3595,17 +3678,131 @@
 
         // --- API ---
         function api(cmd, param) {
-            var sep = (param || '').indexOf('?') >= 0 ? '&' : '?';
+            // the query may be in the command ('timer2/add?sec=60') or in the parameter
+            var sep = ((cmd || '') + (param || '')).indexOf('?') >= 0 ? '&' : '?';
             fetchApi('/api/' + cmd + (param || '') + (apiPin ? sep + 'pin=' + encodeURIComponent(apiPin) : ''));
         }
         function setMode(mode) { api('mode', '?set=' + mode); }
         function resetTime(sec) { api('reset', '?sec=' + sec); }
         function addTime(sec) { api('add', '?sec=' + sec); }
+        // --- MESSAGES: every command goes to the timer(s) picked in "Send to": main | timer2 | both ---
+        var selectedMessageTarget = 'main';
+        var lastMessages = [];
+
+        function nextMessageTarget(target) {
+            var order = ['main', 'timer2', 'both'];
+            return order[(order.indexOf(target) + 1) % order.length];
+        }
+        // the short tag of a destination, as on the strips
+        function messageTargetTag(target) {
+            return target === 'both' ? 'A+B' : (target === 'timer2' ? 'B' : 'A');
+        }
+        // the names the operator gave the timers a destination stands for
+        function messageTargetNames(target) {
+            var list = [];
+            if (target === 'main' || target === 'both') list.push(timerLabel('main'));
+            if (target === 'timer2' || target === 'both') list.push(timerLabel('timer2'));
+            return list.join(' + ');
+        }
+        // the timer states a destination stands for (Main keeps its message on the state itself)
+        function messageStatesOf(s, target) {
+            var list = [];
+            if (target === 'main' || target === 'both') list.push(s);
+            if (target === 'timer2' || target === 'both') list.push(s.timer2 || {});
+            return list;
+        }
         function updateMessage() {
             var val = document.getElementById('msg-input').value;
-            api('message/set', '?text=' + encodeURIComponent(val));
+            api('message/set', '?text=' + encodeURIComponent(val) + '&target=' + selectedMessageTarget);
         }
-        function toggleMessage() { api('message/toggle'); }
+        function toggleMessage() { api('message/toggle', '?target=' + selectedMessageTarget); }
+        // A text that was typed for another timer follows the destination, unless that timer is on air
+        // (looking at it must not replace what it shows)
+        function setMessageTarget(target) {
+            selectedMessageTarget = target;
+            ['main', 'timer2', 'both'].forEach(function(x) {
+                var btn = document.getElementById('msg-target-' + x);
+                if (btn) btn.setAttribute('aria-pressed', x === target ? 'true' : 'false');
+            });
+            var input = document.getElementById('msg-input');
+            var live = lastState ? messageStatesOf(lastState, target).some(function(m) { return !!m.showMessage; }) : false;
+            if (input && input.value && !live) updateMessage();
+            if (lastState) renderMessageBadges(lastState);
+        }
+        function setMessageBadge(id, on) {
+            var badge = document.getElementById(id);
+            if (!badge) return;
+            badge.textContent = t(on ? 'live_on_stage' : 'off_air');
+            badge.className = 'msg-badge ' + (on ? 'badge-live' : 'badge-off');
+        }
+        // one badge per timer; the button shows what it will do to the selected destination
+        function renderMessageBadges(s) {
+            setMessageBadge('msg-badge-main', !!s.showMessage);
+            setMessageBadge('msg-badge-timer2', !!(s.timer2 && s.timer2.showMessage));
+            var toggleBtn = document.getElementById('btn-msg-toggle');
+            if (!toggleBtn) return;
+            var allOn = messageStatesOf(s, selectedMessageTarget).every(function(m) { return !!m.showMessage; });
+            toggleBtn.textContent = t(allOn ? 'hide_message' : 'show_message');
+            toggleBtn.className = 'btn-toggle ' + (allOn ? 'btn-msg-show' : 'btn-msg-hide');
+        }
+        function renderMessageCount(count) {
+            document.getElementById('msg-count').textContent = '(' + count + '/5)';
+            var saveBtn = document.getElementById('btn-save-msg');
+            if (count >= 5) { saveBtn.classList.add('hidden'); } else { saveBtn.classList.remove('hidden'); }
+        }
+        // list: [{ text, target }]; the list is drawn again from scratch
+        function renderQuickMessages(list) {
+            lastMessages = list || [];
+            var grid = document.getElementById('quick-msgs');
+            grid.innerHTML = '';
+            renderMessageCount(lastMessages.length);
+            lastMessages.forEach(function(entry, index) {
+                var msg = typeof entry === 'string' ? { text: entry, target: 'main' } : entry;
+                var wrapper = document.createElement('div');
+                wrapper.className = 'msg-bank-wrapper';
+
+                var chip = document.createElement('button');
+                chip.className = 'msg-dest dest-' + msg.target;
+                chip.textContent = messageTargetTag(msg.target);
+                chip.title = t('msg_dest_title').replace('{timers}', messageTargetNames(msg.target));
+                chip.setAttribute('aria-label', chip.title);
+                chip.onclick = function(e) {
+                    e.stopPropagation();
+                    api('messages/edit', '?index=' + index + '&target=' + nextMessageTarget(msg.target));
+                };
+
+                var btn = document.createElement('button');
+                btn.className = 'msg-bank-item';
+                btn.textContent = (index + 1) + '. ' + msg.text;
+                btn.onclick = function() { api('message/trigger', '?index=' + index); };
+
+                var editBtn = document.createElement('button');
+                editBtn.innerHTML = '&#9998;';
+                editBtn.className = 'msg-edit';
+                editBtn.title = 'Edit message';
+                editBtn.onclick = function(e) {
+                    e.stopPropagation();
+                    editQuickMessage(index, msg.text);
+                };
+
+                var del = document.createElement('button');
+                del.className = 'msg-delete';
+                del.textContent = '\u00d7';
+                del.onclick = function(e) { e.stopPropagation(); api('messages/remove', '?index=' + index); };
+
+                wrapper.appendChild(chip);
+                wrapper.appendChild(btn);
+                wrapper.appendChild(editBtn);
+                wrapper.appendChild(del);
+                grid.appendChild(wrapper);
+            });
+        }
+        // a name or a language change: the tooltips of the chips are drawn again (not while a message is being edited)
+        function refreshQuickMessages() {
+            var grid = document.getElementById('quick-msgs');
+            if (grid && grid.querySelector('.inline-edit')) return;
+            renderQuickMessages(lastMessages);
+        }
         function toggleIndicator(type) {
             var cur = currentSettings.statusIndicator || 'none';
             var action = (cur === type) ? 'off' : 'on';
@@ -3835,9 +4032,12 @@
             var b1 = document.getElementById('timer2-mode-countdown');
             var b2 = document.getElementById('timer2-mode-countup');
             var b3 = document.getElementById('timer2-mode-timeofday');
+            var b4 = document.getElementById('timer2-mode-logo');
             if (b1) b1.setAttribute('aria-pressed', t.mode === 'countdown' ? 'true' : 'false');
             if (b2) b2.setAttribute('aria-pressed', t.mode === 'countup' ? 'true' : 'false');
             if (b3) b3.setAttribute('aria-pressed', t.mode === 'timeofday' ? 'true' : 'false');
+            if (b4) b4.setAttribute('aria-pressed', t.mode === 'logo' ? 'true' : 'false');
+            updateTimer2Chips(s.settings || currentSettings);
         }
 
         // tick the second timer card in time-of-day mode
@@ -3854,12 +4054,38 @@
             }
         }, 1000);
 
-        function toggleClock() {
-            var cur = !!(currentSettings && currentSettings.showClock);
-            fetchApi('/api/settings' + pinQuery(), {
+        // a chip of a strip saves at once, like the indicator chips always did (it is not a form field)
+        function postSettingsNow(patch) {
+            return fetchApi('/api/settings' + pinQuery(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ showClock: !cur })
+                body: JSON.stringify(patch)
+            });
+        }
+
+        function toggleClock() {
+            var cur = !!(currentSettings && currentSettings.showClock);
+            postSettingsNow({ showClock: !cur });
+        }
+
+        // the chips of the second timer: only its own keys; the active indicator pressed again turns it off
+        function toggleIndicator2(type) {
+            var cur = (currentSettings && currentSettings.timer2StatusIndicator) || 'none';
+            postSettingsNow({ timer2StatusIndicator: cur === type ? 'none' : type });
+        }
+
+        function toggleClock2() {
+            var cur = !!(currentSettings && currentSettings.timer2ShowClock);
+            postSettingsNow({ timer2ShowClock: !cur });
+        }
+
+        function updateTimer2Chips(cfg) {
+            cfg = cfg || {};
+            var ind = cfg.timer2StatusIndicator || 'none';
+            var on = { 'btn-bar2': ind === 'bar', 'btn-semaforo2': ind === 'semaforo', 'btn-clock2': !!cfg.timer2ShowClock };
+            Object.keys(on).forEach(function(id) {
+                var btn = document.getElementById(id);
+                if (btn) btn.setAttribute('aria-pressed', on[id] ? 'true' : 'false');
             });
         }
 
@@ -4092,23 +4318,48 @@
 
         function saveQuickMessage() {
             var text = document.getElementById('msg-input').value.trim();
-            if (text) { api('messages/add', '?text=' + encodeURIComponent(text)); document.getElementById('msg-input').value = ''; }
+            if (text) {
+                api('messages/add', '?text=' + encodeURIComponent(text) + '&target=' + selectedMessageTarget);
+                document.getElementById('msg-input').value = '';
+            }
         }
-        function uploadLogo(input) {
+
+        // --- LOGOS: one per timer ('main' | 'timer2'); the image comes from /api/logo/<timer>?v=<version> ---
+        var LOGO_ELEMENTS = { main: { img: 'logo-img', empty: 'logo-empty', input: 'logo-input' }, timer2: { img: 'logo2-img', empty: 'logo2-empty', input: 'logo2-input' } };
+
+        function uploadLogo(input, timer) {
             var file = input.files[0];
             if (!file) return;
             var reader = new FileReader();
             reader.onload = function(e) {
-                fetchApi('/api/system/logo/upload' + pinQuery(), {
+                fetchApi('/api/system/logo/upload?timer=' + timer + (apiPin ? '&pin=' + encodeURIComponent(apiPin) : ''), {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ image: e.target.result })
                 });
+                input.value = '';
             };
             reader.readAsDataURL(file);
         }
-        function clearLogo() {
-            if (confirm('Clear current logo?')) { api('system/logo/clear'); document.getElementById('logo-input').value = ''; }
+        function clearLogo(timer) {
+            if (!confirm(t('clear_logo_confirm').replace('{timer}', timerLabel(timer)))) return;
+            api('system/logo/clear', '?timer=' + timer);
+            var input = document.getElementById(LOGO_ELEMENTS[timer].input);
+            if (input) input.value = '';
+        }
+        // every stateUpdate comes through here: an image is only set again when its URL (its version) changed
+        function renderLogoPreviews(s) {
+            Object.keys(LOGO_ELEMENTS).forEach(function(which) {
+                var img = document.getElementById(LOGO_ELEMENTS[which].img);
+                var empty = document.getElementById(LOGO_ELEMENTS[which].empty);
+                if (!img || !empty) return;
+                var url = TimerView.logoUrl(s, which);
+                if ((img.getAttribute('src') || '') !== url) {
+                    if (url) img.src = url; else img.removeAttribute('src');
+                }
+                img.classList.toggle('hidden', !url);
+                empty.classList.toggle('hidden', !!url);
+            });
         }
 
         function formatTimeDisplay(s, timeLeft) {
@@ -4309,18 +4560,8 @@
                     'Copyright © Smart Timer Pro v' + s.version + ' - All Rights Reserved - Nelson Teixeira @ Smartchoice 2026';
             }
 
-            // Logo
-            if (s.logoData) {
-                document.getElementById('logo-empty').classList.add('hidden');
-                document.getElementById('logo-img').src = s.logoData;
-                document.getElementById('logo-img').classList.remove('hidden');
-                document.getElementById('monitor-logo').src = s.logoData;
-            } else {
-                document.getElementById('logo-empty').classList.remove('hidden');
-                document.getElementById('logo-img').classList.add('hidden');
-                document.getElementById('monitor-logo').src = '';
-                document.getElementById('monitor-logo').classList.add('hidden');
-            }
+            // Logos (the Event Logo card); the Live Monitor takes the Main logo below
+            renderLogoPreviews(s);
 
             // Mode buttons
             ['countdown','countup','timeofday','logo','agenda'].forEach(function(m) {
@@ -4383,8 +4624,9 @@
 
             if (s.mode === 'logo') {
                 mt.classList.add('hidden');
-                if (s.logoData) { ml.src = s.logoData; ml.classList.remove('hidden'); }
-                else { ml.src = '/images/testpattern.png'; ml.classList.remove('hidden'); }
+                var monitorLogo = TimerView.logoUrl(s, 'main') || '/images/testpattern.png';
+                if (ml.getAttribute('src') !== monitorLogo) ml.src = monitorLogo;
+                ml.classList.remove('hidden');
             } else {
                 mt.classList.remove('hidden');
                 ml.classList.add('hidden');
@@ -4413,18 +4655,15 @@
             // Message
             document.getElementById('msg-text').textContent = s.message || t('no_message_set');
             var badge = document.getElementById('msg-badge');
-            var toggleBtn = document.getElementById('btn-msg-toggle');
             if (s.showMessage) {
                 badge.textContent = t('live_on_stage');
                 badge.className = 'msg-badge badge-live';
-                toggleBtn.textContent = t('hide_message');
-                toggleBtn.className = 'btn-toggle btn-msg-show';
             } else {
                 badge.textContent = t('off_air');
                 badge.className = 'msg-badge badge-off';
-                toggleBtn.textContent = t('show_message');
-                toggleBtn.className = 'btn-toggle btn-msg-hide';
             }
+            // the Messaging card: one badge per timer and the button of the selected destination
+            renderMessageBadges(s);
 
             // Transport
             var startBtn = document.getElementById('btn-start');
@@ -4435,41 +4674,12 @@
             updateStrips(s);
         });
 
+        socket.on('messagesFull', function(msgs) {
+            // the full list (text and destination) draws the quick messages; messagesUpdate (strings) only counts them
+            renderQuickMessages(msgs);
+        });
         socket.on('messagesUpdate', function(msgs) {
-            var grid = document.getElementById('quick-msgs');
-            grid.innerHTML = '';
-            var count = msgs.length;
-            document.getElementById('msg-count').textContent = '(' + count + '/5)';
-            var saveBtn = document.getElementById('btn-save-msg');
-            if (count >= 5) { saveBtn.classList.add('hidden'); } else { saveBtn.classList.remove('hidden'); }
-            msgs.forEach(function(msg, index) {
-                var wrapper = document.createElement('div');
-                wrapper.className = 'msg-bank-wrapper';
-
-                var btn = document.createElement('button');
-                btn.className = 'msg-bank-item';
-                btn.textContent = (index + 1) + '. ' + msg;
-                btn.onclick = function() { api('message/trigger', '?index=' + index); };
-
-                var editBtn = document.createElement('button');
-                editBtn.innerHTML = '&#9998;';
-                editBtn.className = 'msg-edit';
-                editBtn.title = 'Edit message';
-                editBtn.onclick = function(e) {
-                    e.stopPropagation();
-                    editQuickMessage(index, msg);
-                };
-
-                var del = document.createElement('button');
-                del.className = 'msg-delete';
-                del.textContent = '\u00d7';
-                del.onclick = function(e) { e.stopPropagation(); api('messages/remove', '?index=' + index); };
-
-                wrapper.appendChild(btn);
-                wrapper.appendChild(editBtn);
-                wrapper.appendChild(del);
-                grid.appendChild(wrapper);
-            });
+            renderMessageCount(msgs.length);
         });
 
         function editQuickMessage(index, currentText) {
@@ -4487,12 +4697,15 @@
             input.focus();
             input.select();
 
+            var saved = false;
             function save() {
+                if (saved) return;
+                saved = true;
                 var newText = input.value.trim();
                 if (newText && newText !== currentText) {
                     fetchApi('/api/messages/edit?index=' + index + '&text=' + encodeURIComponent(newText) + (apiPin ? '&pin=' + encodeURIComponent(apiPin) : ''));
                 } else {
-                    socket.emit('refresh');
+                    renderQuickMessages(lastMessages);
                 }
             }
 
@@ -4512,6 +4725,7 @@
             renderDefaultPresets(s.defaultPresets);
             updateIndicatorButtons(s.statusIndicator);
             updateClockButton(s.showClock);
+            updateTimer2Chips(s);
             populateDisplaySelects();
             populateSyncSettings(s);
             renderVisualPresets();
@@ -4689,7 +4903,7 @@
             } else if (hk.reset && e.code === hk.reset) {
                 api('reset');
             } else if (hk.message && e.code === hk.message) {
-                api('message/toggle');
+                toggleMessage();
             }
         });
 

@@ -140,12 +140,14 @@ const STRIP_CONTENT = {
     'strip-timer2': {
         ids: [
             'timer2-time', 'timer2-status', 'strip-timer2-badge', 'strip-timer2-progress',
-            'timer2-mode-countdown', 'timer2-mode-countup', 'timer2-mode-timeofday',
+            'timer2-mode-countdown', 'timer2-mode-countup', 'timer2-mode-timeofday', 'timer2-mode-logo',
+            'btn-bar2', 'btn-semaforo2', 'btn-clock2',
             'timer2-input',
         ],
         calls: [
             'timer2Set()', "timer2Cmd('start')", "timer2Cmd('pause')", "timer2Cmd('reset')",
             "timer2Cmd('add?sec=60')", "timer2Cmd('add?sec=-60')",
+            "timer2Mode('logo')", "toggleIndicator2('bar')", "toggleIndicator2('semaforo')", 'toggleClock2()',
         ],
     },
     'strip-sync': {
@@ -2283,4 +2285,342 @@ test('the new EN and PT texts exist', () => {
     }
     assert.notStrictEqual(I18N.en.out_reopen, I18N.pt.out_reopen);
     assert.match(cssRule('#apply-status.is-warn'), /color:\s*var\(--amber\);/, 'the warning is amber like the other markers');
+});
+
+// --- phase 6, task 7: secondary strip controls, a logo per timer, messages with a destination ---
+
+function opsHarness(o) {
+    o = Object.assign({ settings: {}, confirmAnswer: true, files: null }, o);
+    const I18N = i18nTable();
+    const els = {};
+    const srcWrites = {};
+    const make = (id) => {
+        const el = fakeElement(id);
+        el.value = '';
+        el.removeAttribute = (k) => { delete el.attrs[k]; };
+        Object.defineProperty(el, 'src', {
+            get: () => el.attrs.src || '',
+            set: (v) => { el.attrs.src = String(v); srcWrites[id] = (srcWrites[id] || 0) + 1; },
+        });
+        return el;
+    };
+    const doc = {
+        getElementById: (id) => (els[id] = els[id] || make(id)),
+        createElement: (tag) => make('<' + tag + '>'),
+    };
+    const fetched = [];
+    const fetchApi = (url, init) => {
+        fetched.push({ url, init });
+        return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+    };
+    class FakeReader {
+        readAsDataURL(file) { this.onload({ target: { result: 'data:image/png;base64,' + file.name } }); }
+    }
+    const names = [
+        't', 'timerLabel', 'api', 'postSettingsNow', 'toggleIndicator2', 'toggleClock2', 'timer2Mode', 'updateTimer2Chips', 'updateTimer2Card',
+        'nextMessageTarget', 'messageTargetTag', 'messageTargetNames', 'messageStatesOf', 'setMessageBadge', 'updateMessage', 'toggleMessage', 'saveQuickMessage', 'setMessageTarget',
+        'renderMessageBadges', 'renderMessageCount', 'renderQuickMessages', 'uploadLogo', 'clearLogo', 'renderLogoPreviews',
+    ];
+    const code = [
+        'var I18N = I18NRef; var currentSettings = settingsRef; var apiPin = "1234"; var lastState = null; var lastMessages = [];',
+        'var selectedMessageTarget = "main";',
+        pageVarLine('TIMER_FALLBACK_KEYS'), pageVarLine('LOGO_ELEMENTS'),
+        'function pinQuery() { return "?pin=1234"; }',
+        'var socket = { emit: function() {} };',
+        names.map(pageFunctionSource).join('\n'),
+        'return { ' + names.join(', ') + ', getTarget: function() { return selectedMessageTarget; }, setLast: function(s) { lastState = s; } };',
+    ].join('\n');
+    const fn = new Function('document', 'fetchApi', 'confirm', 'FileReader', 'TimerView', 'I18NRef', 'settingsRef', code);
+    const page = fn(doc, fetchApi, () => o.confirmAnswer, FakeReader, TimerView, I18N, o.settings);
+    return { page, els, fetched, srcWrites, I18N };
+}
+
+test('nextMessageTarget cycles main, timer2, both', () => {
+    const { nextMessageTarget, messageTargetTag } = pageFunctions('nextMessageTarget', 'messageTargetTag');
+    assert.strictEqual(nextMessageTarget('main'), 'timer2');
+    assert.strictEqual(nextMessageTarget('timer2'), 'both');
+    assert.strictEqual(nextMessageTarget('both'), 'main');
+    assert.strictEqual(nextMessageTarget(undefined), 'main', 'an unknown destination starts the cycle again');
+    assert.deepStrictEqual(['main', 'timer2', 'both'].map(messageTargetTag), ['A', 'B', 'A+B']);
+});
+
+test('the secondary indicator chips post only the timer2 keys and toggle off when pressed again', async () => {
+    const h = opsHarness({ settings: { timer2StatusIndicator: 'none', timer2ShowClock: false, statusIndicator: 'bar' } });
+    h.page.toggleIndicator2('bar');
+    h.page.toggleIndicator2('semaforo');
+    h.page.toggleClock2();
+    assert.deepStrictEqual(h.fetched.map((f) => [f.url, f.init.method, JSON.parse(f.init.body)]), [
+        ['/api/settings?pin=1234', 'POST', { timer2StatusIndicator: 'bar' }],
+        ['/api/settings?pin=1234', 'POST', { timer2StatusIndicator: 'semaforo' }],
+        ['/api/settings?pin=1234', 'POST', { timer2ShowClock: true }],
+    ]);
+    // pressed again: off (the active one only); another one switches to that one
+    const on = opsHarness({ settings: { timer2StatusIndicator: 'bar', timer2ShowClock: true } });
+    on.page.toggleIndicator2('bar');
+    on.page.toggleIndicator2('semaforo');
+    on.page.toggleClock2();
+    assert.deepStrictEqual(on.fetched.map((f) => JSON.parse(f.init.body)),
+        [{ timer2StatusIndicator: 'none' }, { timer2StatusIndicator: 'semaforo' }, { timer2ShowClock: false }]);
+    // the chips show the saved state, from the state of the server and from a settingsUpdate
+    on.page.updateTimer2Chips({ timer2StatusIndicator: 'semaforo', timer2ShowClock: true });
+    assert.strictEqual(on.els['btn-bar2'].attrs['aria-pressed'], 'false');
+    assert.strictEqual(on.els['btn-semaforo2'].attrs['aria-pressed'], 'true');
+    assert.strictEqual(on.els['btn-clock2'].attrs['aria-pressed'], 'true');
+    on.page.updateTimer2Card({ settings: { timer2StatusIndicator: 'bar', timer2ShowClock: false }, timer2: { mode: 'countdown', timeLeft: 5 } });
+    assert.strictEqual(on.els['btn-bar2'].attrs['aria-pressed'], 'true');
+    assert.strictEqual(on.els['btn-semaforo2'].attrs['aria-pressed'], 'false');
+    assert.strictEqual(on.els['btn-clock2'].attrs['aria-pressed'], 'false');
+});
+
+test('timer2Mode(logo) calls the logo mode', () => {
+    const h = opsHarness();
+    h.page.timer2Mode('logo');
+    assert.strictEqual(h.fetched[0].url, '/api/timer2/mode?set=logo&pin=1234');
+    // the button is in the strip and shows when the mode is on
+    assert.ok(stripMarkup('strip-timer2').includes("onclick=\"timer2Mode('logo')\" id=\"timer2-mode-logo\""), 'the Logo button sits in the mode group');
+    h.page.updateTimer2Card({ timer2: { mode: 'logo', timeLeft: 0 } });
+    assert.strictEqual(h.els['timer2-mode-logo'].attrs['aria-pressed'], 'true');
+    assert.strictEqual(h.els['timer2-mode-countdown'].attrs['aria-pressed'], 'false');
+    h.page.updateTimer2Card({ timer2: { mode: 'countup', countupTime: 3 } });
+    assert.strictEqual(h.els['timer2-mode-logo'].attrs['aria-pressed'], 'false');
+});
+
+test('uploadLogo for the secondary posts to the timer2 logo', () => {
+    const h = opsHarness();
+    const input = { files: [{ name: 'AAAA' }], value: 'C:\\fakepath\\a.png' };
+    h.page.uploadLogo(input, 'timer2');
+    assert.strictEqual(h.fetched.length, 1);
+    assert.strictEqual(h.fetched[0].url, '/api/system/logo/upload?timer=timer2&pin=1234');
+    assert.strictEqual(h.fetched[0].init.method, 'POST');
+    assert.deepStrictEqual(JSON.parse(h.fetched[0].init.body), { image: 'data:image/png;base64,AAAA' });
+    assert.strictEqual(input.value, '', 'the same file can be chosen again');
+    h.page.uploadLogo({ files: [{ name: 'BBBB' }], value: '' }, 'main');
+    assert.strictEqual(h.fetched[1].url, '/api/system/logo/upload?timer=main&pin=1234');
+    h.page.uploadLogo({ files: [], value: '' }, 'timer2');
+    assert.strictEqual(h.fetched.length, 2, 'no file, no request');
+});
+
+test('clearLogo for the secondary calls clear with timer=timer2', () => {
+    const h = opsHarness();
+    h.page.clearLogo('timer2');
+    assert.strictEqual(h.fetched[0].url, '/api/system/logo/clear?timer=timer2&pin=1234');
+    h.page.clearLogo('main');
+    assert.strictEqual(h.fetched[1].url, '/api/system/logo/clear?timer=main&pin=1234');
+    const no = opsHarness({ confirmAnswer: false });
+    no.page.clearLogo('timer2');
+    assert.deepStrictEqual(no.fetched, [], 'declining the question clears nothing');
+});
+
+test('the logo previews are not reassigned when the URL did not change', () => {
+    const h = opsHarness();
+    h.page.renderLogoPreviews({ logo: { main: 3, timer2: 0 } });
+    assert.strictEqual(h.els['logo-img'].attrs.src, '/api/logo/main?v=3');
+    assert.ok(!h.els['logo-img'].classList.contains('hidden') && h.els['logo-empty'].classList.contains('hidden'));
+    assert.ok(h.els['logo2-img'].classList.contains('hidden') && !h.els['logo2-empty'].classList.contains('hidden'), 'no secondary logo: the empty text');
+    assert.strictEqual(h.srcWrites['logo2-img'], undefined, 'an empty logo never loads anything');
+    // every stateUpdate comes through here: nothing is written again
+    h.page.renderLogoPreviews({ logo: { main: 3, timer2: 0 } });
+    h.page.renderLogoPreviews({ logo: { main: 3, timer2: 0 } });
+    assert.strictEqual(h.srcWrites['logo-img'], 1);
+    // a new version is a new URL; the secondary has its own image
+    h.page.renderLogoPreviews({ logo: { main: 4, timer2: 1 } });
+    assert.strictEqual(h.srcWrites['logo-img'], 2);
+    assert.strictEqual(h.els['logo-img'].attrs.src, '/api/logo/main?v=4');
+    assert.strictEqual(h.els['logo2-img'].attrs.src, '/api/logo/timer2?v=1');
+    // cleared: the image goes away, the text comes back
+    h.page.renderLogoPreviews({ logo: { main: 0, timer2: 1 } });
+    assert.strictEqual(h.els['logo-img'].attrs.src, undefined);
+    assert.ok(h.els['logo-img'].classList.contains('hidden') && !h.els['logo-empty'].classList.contains('hidden'));
+    assert.strictEqual(h.srcWrites['logo2-img'], 1);
+    // a state without logo versions (an old server) is no logo
+    assert.doesNotThrow(() => h.page.renderLogoPreviews({}));
+    // the page does not read the removed logoData any more
+    assert.ok(!inlineScript().includes('logoData'), 'no logoData in the page script');
+});
+
+test('the message controls send the selected destination', () => {
+    const h = opsHarness();
+    h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Hello there' });
+    h.page.updateMessage();
+    h.page.toggleMessage();
+    h.page.saveQuickMessage();
+    assert.deepStrictEqual(h.fetched.map((f) => f.url), [
+        '/api/message/set?text=Hello%20there&target=main&pin=1234',
+        '/api/message/toggle?target=main&pin=1234',
+        '/api/messages/add?text=Hello%20there&target=main&pin=1234',
+    ], 'main is the default destination');
+    assert.strictEqual(h.els['msg-input'].value, '', 'a saved message empties the field');
+    h.fetched.length = 0;
+    h.els['msg-input'].value = 'Wrap up';
+    for (const target of ['timer2', 'both']) {
+        h.page.setMessageTarget(target);
+        assert.strictEqual(h.page.getTarget(), target);
+        h.fetched.length = 0;
+        h.els['msg-input'].value = 'Wrap up';
+        h.page.updateMessage();
+        h.page.toggleMessage();
+        h.page.saveQuickMessage();
+        assert.deepStrictEqual(h.fetched.map((f) => f.url), [
+            '/api/message/set?text=Wrap%20up&target=' + target + '&pin=1234',
+            '/api/message/toggle?target=' + target + '&pin=1234',
+            '/api/messages/add?text=Wrap%20up&target=' + target + '&pin=1234',
+        ], target);
+    }
+});
+
+test('choosing a destination marks it and carries the typed text to a timer that is not live', () => {
+    const h = opsHarness();
+    h.page.setLast({ message: '', showMessage: true, timer2: { message: '', showMessage: false } });
+    h.els['msg-input'] = Object.assign(fakeElement('msg-input'), { value: 'Next up' });
+    h.page.setMessageTarget('timer2');
+    assert.deepStrictEqual(['main', 'timer2', 'both'].map((x) => h.els['msg-target-' + x].attrs['aria-pressed']), ['false', 'true', 'false']);
+    assert.deepStrictEqual(h.fetched.map((f) => f.url), ['/api/message/set?text=Next%20up&target=timer2&pin=1234'], 'the text follows to B');
+    // Main is on air: looking at it must not overwrite what it shows
+    h.fetched.length = 0;
+    h.page.setMessageTarget('main');
+    assert.deepStrictEqual(h.fetched, []);
+    // both, one of them live: nothing is sent either
+    h.page.setMessageTarget('both');
+    assert.deepStrictEqual(h.fetched, []);
+    // an empty field sends nothing
+    h.els['msg-input'].value = '';
+    h.page.setMessageTarget('timer2');
+    assert.deepStrictEqual(h.fetched, []);
+});
+
+test('messagesFull renders one destination chip per message and the chip cycles the destination', () => {
+    const h = opsHarness();
+    const list = [{ text: 'Welcome', target: 'main' }, { text: 'Q and A', target: 'timer2' }, { text: 'Break', target: 'both' }];
+    h.page.renderQuickMessages(list);
+    const grid = h.els['quick-msgs'];
+    assert.strictEqual(grid.children.length, 3);
+    const chip = (w) => w.children.find((c) => /msg-dest/.test(c.className));
+    const item = (w) => w.children.find((c) => /msg-bank-item/.test(c.className));
+    assert.deepStrictEqual(grid.children.map((w) => chip(w).textContent), ['A', 'B', 'A+B']);
+    assert.strictEqual(item(grid.children[1]).textContent, '2. Q and A');
+    assert.strictEqual(h.els['msg-count'].textContent, '(3/5)');
+    assert.ok(!h.els['btn-save-msg'].classList.contains('hidden'));
+    assert.ok(/Main Timer/.test(chip(grid.children[0]).title) && /Second Timer/.test(chip(grid.children[2]).title), 'the chip tells the timers by name');
+    // a click on the chip moves the message to the next destination and stops there
+    let stopped = 0;
+    chip(grid.children[0]).onclick({ stopPropagation: () => { stopped++; } });
+    chip(grid.children[1]).onclick({ stopPropagation: () => { stopped++; } });
+    chip(grid.children[2]).onclick({ stopPropagation: () => { stopped++; } });
+    assert.strictEqual(stopped, 3);
+    assert.deepStrictEqual(h.fetched.map((f) => f.url), [
+        '/api/messages/edit?index=0&target=timer2&pin=1234',
+        '/api/messages/edit?index=1&target=both&pin=1234',
+        '/api/messages/edit?index=2&target=main&pin=1234',
+    ]);
+    // the message itself goes where it was saved to go: no target in the request
+    h.fetched.length = 0;
+    item(grid.children[1]).onclick();
+    assert.deepStrictEqual(h.fetched.map((f) => f.url), ['/api/message/trigger?index=1&pin=1234']);
+    // five messages: the add button goes away; the rendering replaces the list instead of adding to it
+    h.page.renderQuickMessages(list.concat([{ text: 'd', target: 'main' }, { text: 'e', target: 'main' }]));
+    assert.strictEqual(grid.children.length, 5);
+    assert.ok(h.els['btn-save-msg'].classList.contains('hidden'));
+    // the socket events: the full list draws, the strings only count
+    const script = inlineScript();
+    const full = script.indexOf("socket.on('messagesFull'");
+    assert.ok(full >= 0, 'the page listens to messagesFull');
+    assert.match(script.slice(full, script.indexOf('socket.on(', full + 1)), /renderQuickMessages\(/);
+    const upd = script.indexOf("socket.on('messagesUpdate'");
+    assert.ok(upd >= 0, 'the page keeps the messagesUpdate listener');
+    const updBody = script.slice(upd, script.indexOf('\n        });', upd));
+    assert.doesNotMatch(updBody, /renderQuickMessages\(|createElement/, 'messagesUpdate does not draw the list a second time');
+    assert.match(updBody, /renderMessageCount\(/);
+});
+
+test('the message badges follow each timer', () => {
+    const h = opsHarness();
+    h.page.renderMessageBadges({ message: 'x', showMessage: true, timer2: { message: 'y', showMessage: false } });
+    assert.strictEqual(h.els['msg-badge-main'].textContent, 'LIVE ON STAGE');
+    assert.strictEqual(h.els['msg-badge-main'].className, 'msg-badge badge-live');
+    assert.strictEqual(h.els['msg-badge-timer2'].textContent, 'OFF AIR');
+    assert.strictEqual(h.els['msg-badge-timer2'].className, 'msg-badge badge-off');
+    assert.strictEqual(h.els['btn-msg-toggle'].textContent, 'HIDE MESSAGE', 'the button acts on the selected timer: Main is on air');
+    h.page.renderMessageBadges({ showMessage: false, timer2: { showMessage: true } });
+    assert.strictEqual(h.els['msg-badge-main'].textContent, 'OFF AIR');
+    assert.strictEqual(h.els['msg-badge-timer2'].textContent, 'LIVE ON STAGE');
+    assert.strictEqual(h.els['btn-msg-toggle'].textContent, 'SHOW MESSAGE');
+    // B selected: its own state; both: hide only when both are on air (the rule of the server)
+    h.page.setMessageTarget('timer2');
+    h.page.renderMessageBadges({ showMessage: false, timer2: { showMessage: true } });
+    assert.strictEqual(h.els['btn-msg-toggle'].textContent, 'HIDE MESSAGE');
+    h.page.setMessageTarget('both');
+    h.page.renderMessageBadges({ showMessage: false, timer2: { showMessage: true } });
+    assert.strictEqual(h.els['btn-msg-toggle'].textContent, 'SHOW MESSAGE');
+    h.page.renderMessageBadges({ showMessage: true, timer2: { showMessage: true } });
+    assert.strictEqual(h.els['btn-msg-toggle'].textContent, 'HIDE MESSAGE');
+    assert.strictEqual(h.els['btn-msg-toggle'].className, 'btn-toggle btn-msg-show');
+    // a state without the secondary (an old server) shows it off air
+    assert.doesNotThrow(() => h.page.renderMessageBadges({ showMessage: false }));
+    // the stateUpdate handler redraws them
+    const script = inlineScript();
+    const start = script.indexOf("socket.on('stateUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /renderMessageBadges\(s\);/);
+    assert.match(handler, /renderLogoPreviews\(s\);/);
+    assert.doesNotMatch(handler, /s\.logoData/);
+});
+
+test('the strips and cards keep every id the tests and the page rely on', () => {
+    const ids = new Set(attributeValues('id'));
+    const needed = [
+        // Event Logo: one preview, file input, empty text per timer
+        'logo-container', 'logo-empty', 'logo-img', 'logo-input', 'logo2-container', 'logo2-empty', 'logo2-img', 'logo2-input',
+        'logo-name-main', 'logo-name-timer2',
+        // Messaging: destination, the toggle, one badge per timer
+        'msg-input', 'btn-msg-toggle', 'msg-target', 'msg-target-main', 'msg-target-timer2', 'msg-target-both',
+        'msg-badge-main', 'msg-badge-timer2', 'quick-msgs', 'msg-count', 'btn-save-msg',
+        // the Live Monitor keeps its own (task 8 rewrites it)
+        'msg-text', 'msg-badge', 'monitor-logo', 'monitor-frame',
+        // the secondary strip
+        'timer2-mode-logo', 'btn-bar2', 'btn-semaforo2', 'btn-clock2',
+    ];
+    assert.deepStrictEqual(needed.filter((id) => !ids.has(id)), [], 'ids missing');
+    const counts = {};
+    for (const id of attributeValues('id')) counts[id] = (counts[id] || 0) + 1;
+    assert.deepStrictEqual(Object.keys(counts).filter((id) => counts[id] > 1), [], 'ids that appear more than once');
+    // the handlers of the markup
+    assert.ok(html.includes("onchange=\"uploadLogo(this, 'main')\"") && html.includes("onchange=\"uploadLogo(this, 'timer2')\""));
+    assert.ok(html.includes("onclick=\"clearLogo('main')\"") && html.includes("onclick=\"clearLogo('timer2')\""));
+    for (const target of ['main', 'timer2', 'both']) assert.ok(html.includes("onclick=\"setMessageTarget('" + target + "')\""), target);
+    // the segment sits before the field, the chips are chip toggles with a name and aria-pressed
+    for (const id of ['btn-bar2', 'btn-semaforo2', 'btn-clock2']) {
+        const tag = stripMarkup('strip-timer2').match(new RegExp('<button id="' + id + '"[^>]*>'));
+        assert.ok(tag && tag[0].includes('class="chip-toggle"') && tag[0].includes('aria-pressed="false"'), id);
+    }
+});
+
+test('the secondary strip and message texts exist in EN and PT', () => {
+    const I18N = i18nTable();
+    const keys = ['msg_send_to', 'msg_target_both', 'msg_dest_title', 'clear_logo_confirm'];
+    for (const lang of ['en', 'pt']) {
+        for (const key of keys) assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key] !== '', lang + '.' + key);
+        assert.ok(I18N[lang].msg_dest_title.includes('{timers}'), lang + ': the chip title carries the timers');
+        assert.ok(I18N[lang].clear_logo_confirm.includes('{timer}'), lang + ': the question carries the timer name');
+    }
+    assert.notStrictEqual(I18N.en.msg_send_to, I18N.pt.msg_send_to);
+});
+
+test('renderTimerVisibility writes the timer names into the logo cards and the destination buttons', () => {
+    const I18N = i18nTable();
+    const els = {};
+    const doc = { getElementById: (id) => (els[id] = els[id] || Object.assign(fakeElement(id), { querySelector: () => null })), querySelectorAll: () => [] };
+    const code = [
+        'var I18N = I18NRef; var currentSettings = settingsRef;',
+        pageVarLine('TIMER_FALLBACK_KEYS'),
+        ['t', 'renderTimerVisibility'].map(pageFunctionSource).join('\n'),
+        'return renderTimerVisibility;',
+    ].join('\n');
+    const settings = { mainTimerName: 'Keynote', timer2Name: '' };
+    const render = new Function('document', 'TimerView', 'I18NRef', 'settingsRef', code)(doc, TimerView, I18N, settings);
+    render(settings);
+    assert.strictEqual(els['logo-name-main'].textContent, 'Keynote');
+    assert.strictEqual(els['logo-name-timer2'].textContent, 'Second Timer');
+    assert.strictEqual(els['msg-target-main'].textContent, 'Keynote');
+    assert.strictEqual(els['msg-target-timer2'].textContent, 'Second Timer');
+    assert.strictEqual(els['msg-target-both'].textContent, I18N.en.msg_target_both);
 });
