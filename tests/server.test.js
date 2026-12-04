@@ -493,6 +493,30 @@ test('POST /api/settings with an empty apiPin removes the PIN', async () => {
     assert.strictEqual((await api('/api/reset?sec=5')).status, 200);
 });
 
+test('the PIN also guards a path written in another case or with a trailing slash', async () => {
+    let r = await postSettings({ apiPin: '4321' });
+    assert.strictEqual(r.status, 200);
+
+    // Express matches routes without regard to case or a trailing slash; the PIN check has to as well
+    const variants = ['/api/Settings', '/api/settings/', '/API/settings', '/api/SETTINGS/'];
+    for (const v of variants) {
+        const res = await api(v, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ apiPin: '' }),
+        });
+        assert.strictEqual(res.status, 401, v + ' must ask for the PIN');
+    }
+    for (const v of ['/api/Reset?sec=5', '/api/reset/?sec=5', '/api/Profile/Import', '/api/profile/import/']) {
+        const res = await api(v, { method: v.includes('mport') ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: v.includes('mport') ? '{}' : undefined });
+        assert.strictEqual(res.status, 401, v + ' must ask for the PIN');
+    }
+    assert.strictEqual((await json('/api/settings')).body.apiPinEnabled, true, 'the PIN is still set');
+
+    r = await postSettings({ apiPin: '' }, '?pin=4321');
+    assert.strictEqual(r.status, 200);
+});
+
 test('profile import ignores unknown settings keys', async () => {
     const exported = await json('/api/profile/export');
     const original = exported.body.settings;

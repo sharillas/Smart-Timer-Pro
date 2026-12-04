@@ -2335,6 +2335,29 @@
         // -> { ok: true, value } with the value as the server stores it, or { ok: false, error } with
         //    'empty' | 'not_a_number' | 'not_integer' | 'out_of_range' | 'not_a_color' | 'not_an_option' | 'not_boolean'.
         //    0 is a value like any other; an empty number field is an error, never a default.
+        // The patch a saved visual preset sends: only the preset keys, each read with the field rules.
+        // A number outside the limits (v3.0.1 saved any size) is brought to the nearest limit; a value
+        // that cannot be read, or is not one of the options, is left out so the rest still applies.
+        function presetPatch(preset, keys, fields) {
+            var out = {};
+            for (var i = 0; i < keys.length; i++) {
+                var key = keys[i];
+                if (preset[key] === undefined) continue;
+                var field = null;
+                for (var j = 0; j < fields.length; j++) {
+                    if (fields[j].key === key && !fields[j].replaces) { field = fields[j]; break; }
+                }
+                if (!field || field.kind === 'text' || field.sameAs) { out[key] = preset[key]; continue; }
+                var parsed = parseSettingsField(field, preset[key]);
+                if (!parsed.ok && parsed.error === 'out_of_range') {
+                    var n = Number(String(preset[key]).trim());
+                    parsed = { ok: true, value: Math.min(field.max !== undefined ? field.max : n, Math.max(field.min !== undefined ? field.min : n, n)) };
+                }
+                if (parsed.ok) out[key] = parsed.value;
+            }
+            return out;
+        }
+
         function parseSettingsField(field, raw) {
             if (field.kind === 'checkbox') {
                 return typeof raw === 'boolean' ? { ok: true, value: raw } : { ok: false, error: 'not_boolean' };
@@ -3352,14 +3375,15 @@
                     applyBtn.textContent = 'APPLY';
                     applyBtn.onclick = function() {
                         if (!preset) return;
-                        var patch = {};
-                        VISUAL_KEYS.forEach(function(k) {
-                            if (preset[k] !== undefined) patch[k] = preset[k];
-                        });
+                        var patch = presetPatch(preset, VISUAL_KEYS, SETTINGS_FIELDS);
                         fetchApi('/api/settings' + pinQuery(), {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify(patch)
+                        }).then(function(r) {
+                            if (!r.ok) setApplyStatus(t('apply_failed').replace('{status}', 'HTTP ' + r.status), 'error');
+                        }, function() {
+                            setApplyStatus(t('apply_offline'), 'error');
                         });
                     };
 

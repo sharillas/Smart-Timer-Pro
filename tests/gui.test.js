@@ -708,7 +708,7 @@ const { SETTINGS_SCHEMA } = require('../lib/settings-schema');
 
 const SETTINGS_HELPERS = [
     'sameSettingValue', 'parseSettingsField', 'diffSettings', 'mergeRemoteSettings',
-    'settingsBaselineFrom', 'touchedSettingKeys', 'settingsFormValues', 'changesLabelKey',
+    'settingsBaselineFrom', 'touchedSettingKeys', 'settingsFormValues', 'changesLabelKey', 'presetPatch',
 ];
 
 // SETTINGS_FIELDS and the pure settings helpers of the page script, run outside the browser
@@ -1186,4 +1186,20 @@ test('the pending sound texts exist in EN and PT', () => {
     assert.match(cssRule('.audio-file-name.pending'), /color:\s*var\(--amber\);/, 'a pending sound is amber like the other markers');
     // the row is drawn again when the language changes
     assert.match(pageFunctionSource('applyLanguage'), /renderAudioRows\(\);/);
+});
+
+test('presetPatch clamps a saved preset into the range the server accepts', () => {
+    const { SETTINGS_FIELDS, presetPatch } = settingsHelpers();
+    const keys = ['bgMode', 'bgColor', 'timerSize', 'colorNormal', 'fontFamily'];
+    // a v3.0.1 preset: the old version stored any timerSize, the server now refuses above 40
+    const out = presetPatch({ bgMode: 'color', bgColor: '#101010', timerSize: 60, colorNormal: 'red', fontFamily: 'Arial', extra: 1 }, keys, SETTINGS_FIELDS);
+    assert.strictEqual(out.timerSize, 40, 'a number above the limit is brought to it');
+    assert.strictEqual(presetPatch({ timerSize: 1 }, keys, SETTINGS_FIELDS).timerSize, 4, 'and one below it');
+    assert.strictEqual(presetPatch({ timerSize: '22' }, keys, SETTINGS_FIELDS).timerSize, 22, 'a numeric text is read as a number');
+    assert.strictEqual(out.bgMode, 'color');
+    assert.strictEqual(out.bgColor, '#101010');
+    assert.strictEqual(out.fontFamily, 'Arial', 'a key with no field of its own passes through');
+    assert.ok(!('colorNormal' in out), 'a value that cannot be read at all is left out, not sent');
+    assert.ok(!('extra' in out), 'only the preset keys are taken');
+    assert.ok(!('bgMode' in presetPatch({ bgMode: 'sparkle' }, keys, SETTINGS_FIELDS)), 'a select value that is not an option is left out');
 });

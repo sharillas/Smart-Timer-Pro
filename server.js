@@ -687,8 +687,11 @@ const PIN_PROTECTED = [
 app.use('/api', (req, res, next) => {
     const pin = settings.apiPin;
     if (!pin) return next();
-    const isSettingsPost = req.path === '/settings' && req.method === 'POST';
-    const isProtected = isSettingsPost || PIN_PROTECTED.some((p) => req.path === p || req.path.startsWith(p + '/'));
+    // Express matches a route without regard to case or a trailing slash, so the check has to
+    // compare the path the same way or /api/Settings/ would skip the PIN
+    const reqPath = req.path.toLowerCase().replace(/\/+$/, '') || '/';
+    const isSettingsPost = reqPath === '/settings' && req.method === 'POST';
+    const isProtected = isSettingsPost || PIN_PROTECTED.some((p) => reqPath === p || reqPath.startsWith(p + '/'));
     if (!isProtected) return next();
 
     const provided = req.query.pin || req.headers['x-pin'] || '';
