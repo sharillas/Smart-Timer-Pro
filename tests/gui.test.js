@@ -1073,3 +1073,117 @@ test('the screenshot script posts no setting the server refuses', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'capture-screenshots.js'), 'utf8');
     assert.doesNotMatch(src, /prestartLabel/, 'prestartLabel is not a setting any more');
 });
+
+// --- phase 3, task 3: sounds wait for APPLY ---
+
+const AUDIO_TYPES = ['end', 'warning', 'danger'];
+
+test('countPendingChanges counts settings, PIN and staged audio', () => {
+    const { countPendingChanges } = pageFunctions('countPendingChanges');
+    const upload = { action: 'upload', name: 'beep.wav', data: 'data:audio/wav;base64,AAAA' };
+    assert.strictEqual(countPendingChanges({}, null, {}), 0, 'nothing pending');
+    assert.strictEqual(countPendingChanges({ timerX: 10, timerY: 20 }, null, {}), 2, 'two settings');
+    assert.strictEqual(countPendingChanges({}, { value: '1234' }, {}), 1, 'a new PIN');
+    assert.strictEqual(countPendingChanges({}, { value: '' }, {}), 1, 'removing the PIN is a change too');
+    assert.strictEqual(countPendingChanges({}, null, { end: upload }), 1, 'one sound to upload');
+    assert.strictEqual(countPendingChanges({}, null, { end: upload, danger: { action: 'clear' } }), 2, 'an upload and a removal');
+    assert.strictEqual(countPendingChanges({ timerX: 10 }, { value: '' }, { warning: { action: 'clear' } }), 3, 'one of each');
+    // a setting whose new value is false, 0 or '' is still one change
+    assert.strictEqual(countPendingChanges({ showSeconds: false, timerX: 0, webhookUrl: '' }, null, {}), 3);
+});
+
+test('the last staged change of a sound is the one that counts', () => {
+    const { stageAudioChange, countPendingChanges } = pageFunctions('stageAudioChange', 'countPendingChanges');
+    const a = { action: 'upload', name: 'a.wav', data: 'data:audio/wav;base64,AAAA' };
+    const b = { action: 'upload', name: 'b.wav', data: 'data:audio/wav;base64,BBBB' };
+    const clear = { action: 'clear' };
+    const loaded = { end: true, warning: false, danger: false };
+
+    const start = {};
+    const one = stageAudioChange(start, loaded, 'warning', a);
+    assert.deepStrictEqual(one, { warning: a });
+    assert.deepStrictEqual(start, {}, 'the object passed in is not changed');
+    assert.deepStrictEqual(stageAudioChange(one, loaded, 'warning', b), { warning: b }, 'a second file replaces the first');
+
+    // upload then clear
+    assert.deepStrictEqual(stageAudioChange({ end: a }, loaded, 'end', clear), { end: clear },
+        'a sound is loaded: the removal is what stays');
+    assert.deepStrictEqual(stageAudioChange({ warning: a }, loaded, 'warning', clear), {},
+        'no sound is loaded: there is nothing to remove, so nothing stays');
+    // clear then upload
+    assert.deepStrictEqual(stageAudioChange({ end: clear }, loaded, 'end', a), { end: a }, 'the upload is what stays');
+    // clear with nothing loaded and nothing staged
+    assert.deepStrictEqual(stageAudioChange({}, loaded, 'danger', clear), {});
+    // the other sounds are left alone, and each sound counts once
+    const two = stageAudioChange(stageAudioChange({ danger: b }, loaded, 'end', a), loaded, 'end', clear);
+    assert.deepStrictEqual(two, { danger: b, end: clear });
+    assert.strictEqual(countPendingChanges({}, null, two), 2);
+});
+
+test('uploadAudio and clearAudio stage; only flushStagedAudio calls the audio API', () => {
+    const script = inlineScript();
+    for (const name of ['uploadAudio', 'clearAudio']) {
+        const body = pageFunctionSource(name);
+        assert.doesNotMatch(body, /fetch(Api)?\(/, name + ' sends no request');
+        assert.doesNotMatch(body, /\/api\//, name + ' names no API address');
+        assert.match(body, /stageAudio\(/, name + ' stages the change');
+    }
+    assert.match(pageFunctionSource('stageAudio'), /stagedAudio = stageAudioChange\(stagedAudio, audioLoaded, type, change\)/,
+        'staging goes through stageAudioChange');
+    assert.match(script, /\n        var stagedAudio = \{\};/, 'stagedAudio starts empty');
+
+    const flush = pageFunctionSource('flushStagedAudio');
+    assert.match(flush, /fetchApi\('\/api\/audio\/upload' \+ pinQuery\(\)/, 'uploads go to the current address, with the PIN');
+    assert.match(flush, /'\/api\/audio\/clear\?type=' \+ type/, 'removals go to the current address');
+    // the page names the audio API nowhere else
+    assert.strictEqual((script.match(/\/api\/audio/g) || []).length, (flush.match(/\/api\/audio/g) || []).length,
+        'every audio request of the page is in flushStagedAudio');
+    // the three rows are still there, with the ids they had
+    for (const type of AUDIO_TYPES) {
+        assert.ok(html.includes('id="audio-' + type + '-input" accept="audio/*" class="hidden" onchange="uploadAudio(\'' + type + '\', this)"'), type + ': file input');
+        assert.ok(html.includes('id="audio-' + type + '-name"'), type + ': name');
+        assert.ok(html.includes('id="audio-' + type + '-status"'), type + ': status');
+        assert.ok(html.includes('onclick="clearAudio(\'' + type + '\')"'), type + ': CLEAR');
+    }
+});
+
+test('APPLY sends the sounds after the settings are accepted; Discard sends nothing', () => {
+    const apply = pageFunctionSource('applySettings');
+    const post = apply.indexOf("fetchApi('/api/settings'");
+    const flushCall = apply.indexOf('flushStagedAudio(');
+    assert.ok(post >= 0 && flushCall > post, 'the sounds leave after the settings request');
+    assert.match(apply, /if \(!accepted\) return;\s*return flushStagedAudio\(\)/, 'no sound leaves when the settings were not accepted');
+    assert.strictEqual((apply.match(/flushStagedAudio\(/g) || []).length, 1, 'one place sends the sounds');
+
+    // Discard forgets the staged sounds and sends nothing (Review Focus 5)
+    const discard = pageFunctionSource('discardSettings');
+    assert.match(discard, /stagedAudio = \{\};/, 'Discard empties stagedAudio');
+    assert.doesNotMatch(discard, /fetch(Api)?\(|flushStagedAudio\(/, 'Discard sends no request');
+
+    // the count and the amber dots take the staged sounds in
+    const refresh = pageFunctionSource('refreshSettingsPending');
+    assert.match(refresh, /settingsPendingCount = countPendingChanges\(pending, pinChange, stagedAudio\);/, 'apply-count counts the staged sounds');
+    assert.match(refresh, /markPendingAround\(document\.getElementById\('audio-' \+ type \+ '-status'\)\)/, 'the group and the section of a staged sound are marked');
+
+    // a sound that fails stays staged and is named in the message
+    const flush = pageFunctionSource('flushStagedAudio');
+    assert.match(flush, /failed\.push\(type\)/, 'a request that fails is recorded');
+    assert.match(flush, /if \(stagedAudio\[type\] === sent\) delete stagedAudio\[type\];/, 'only a sound that was sent stops being pending');
+    assert.match(apply, /t\('apply_audio_failed'\)/, 'the message says which sound failed');
+});
+
+test('the pending sound texts exist in EN and PT', () => {
+    const I18N = i18nTable();
+    for (const lang of ['en', 'pt']) {
+        for (const key of ['audio_pending_upload', 'audio_pending_clear', 'apply_audio_failed']) {
+            assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key] !== '', lang + '.' + key + ' exists');
+        }
+        assert.ok(I18N[lang].audio_pending_upload.includes('{name}'), lang + ': the pending upload carries the file name');
+        assert.ok(I18N[lang].apply_audio_failed.includes('{sounds}'), lang + ': the failure message carries the sound names');
+    }
+    assert.strictEqual(I18N.en.audio_pending_upload, 'pending: {name}');
+    assert.strictEqual(I18N.en.audio_pending_clear, 'pending: remove');
+    assert.match(cssRule('.audio-file-name.pending'), /color:\s*var\(--amber\);/, 'a pending sound is amber like the other markers');
+    // the row is drawn again when the language changes
+    assert.match(pageFunctionSource('applyLanguage'), /renderAudioRows\(\);/);
+});

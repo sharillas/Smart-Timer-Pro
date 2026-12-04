@@ -600,6 +600,8 @@
             font-size: 11px; color: var(--accent); max-width: 160px;
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
+        /* a file or a removal that waits for APPLY */
+        .audio-file-name.pending { color: var(--amber); }
         .audio-status {
             font-size: 10px; padding: 3px 8px; border-radius: 4px;
             font-weight: 700;
@@ -1843,6 +1845,9 @@
                 apply_rejected: 'Not applied. The server refused: {details}',
                 apply_failed: 'Not applied. The request failed ({status}).',
                 apply_offline: 'Not applied. No connection to the server.',
+                audio_pending_upload: 'pending: {name}',
+                audio_pending_clear: 'pending: remove',
+                apply_audio_failed: 'Sound not applied: {sounds}. Everything else was applied; this stays pending.',
                 err_number: 'enter a number',
                 err_range: 'enter a number from {min} to {max}',
                 err_integer: 'enter a whole number',
@@ -1997,6 +2002,9 @@
                 apply_rejected: 'Não aplicado. O servidor recusou: {details}',
                 apply_failed: 'Não aplicado. O pedido falhou ({status}).',
                 apply_offline: 'Não aplicado. Sem ligação ao servidor.',
+                audio_pending_upload: 'pendente: {name}',
+                audio_pending_clear: 'pendente: remover',
+                apply_audio_failed: 'Som não aplicado: {sounds}. O resto foi aplicado; este continua pendente.',
                 err_number: 'escreve um número',
                 err_range: 'escreve um número de {min} a {max}',
                 err_integer: 'escreve um número inteiro',
@@ -2079,6 +2087,7 @@
             });
             updatePinControls();
             renderApplyBar();
+            renderAudioRows();
             updateIndicatorButtons(currentSettings.statusIndicator);
             var go = document.getElementById('btn-go');
             if (go && !go.classList.contains('hidden')) go.textContent = t('go');
@@ -2307,7 +2316,7 @@
             { id: 'set-https', key: 'httpsEnabled', kind: 'checkbox' }
         ];
 
-        // The functions from here to changesLabelKey touch no element of the page: tests/gui.test.js runs them.
+        // The functions from here to stageAudioChange touch no element of the page: tests/gui.test.js runs them.
 
         // true when two setting values are the same; an object (the shortcuts) is compared by content
         function sameSettingValue(a, b) {
@@ -2466,6 +2475,25 @@
             return n === 1 ? 'changes_one' : 'changes_many';
         }
 
+        // How many changes wait for APPLY: one per setting in patch, one for a PIN change and one per
+        // sound in stagedAudio.
+        function countPendingChanges(patch, pinChange, stagedAudio) {
+            return Object.keys(patch).length + (pinChange ? 1 : 0) + Object.keys(stagedAudio).length;
+        }
+
+        // stagedAudio after the operator chose a file or clicked CLEAR for the sound `type`.
+        // change: { action: 'upload', name, data } or { action: 'clear' }. It takes the place of what was
+        // staged for that sound, so only the last one counts. loaded: type -> the server holds that sound;
+        // removing a sound the server does not hold leaves nothing to do, so nothing stays staged.
+        function stageAudioChange(stagedAudio, loaded, type, change) {
+            var next = {};
+            Object.keys(stagedAudio).forEach(function(key) {
+                if (key !== type) next[key] = stagedAudio[key];
+            });
+            if (change.action === 'upload' || loaded[type]) next[type] = change;
+            return next;
+        }
+
         var settingsBaseline = null;    // the settings of the form as the server last sent them
         var settingsTouched = {};       // key -> true: the operator changed it and has not applied it
         var pinChange = null;           // null, or { value }: a new PIN waiting for APPLY ('' removes the PIN)
@@ -2473,6 +2501,10 @@
         var settingsApplying = false;   // an APPLY request is on its way
         var settingsPendingCount = 0;
         var settingsUpdatesSeen = 0;    // settingsUpdate messages received so far
+        var AUDIO_TYPES = ['end', 'warning', 'danger'];
+        var audioLoaded = {};           // type -> true: the server holds that sound
+        var stagedAudio = {};           // type -> { action: 'upload', name, data } or { action: 'clear' }, waiting for APPLY
+        var audioReads = {};            // type -> number of the last file read started for that sound
 
         function settingsFieldById(id) {
             for (var i = 0; i < SETTINGS_FIELDS.length; i++) {
@@ -2590,7 +2622,10 @@
                 if (pending[field.key]) markPendingAround(document.getElementById(field.id));
             });
             if (pinChange) markPendingAround(document.getElementById('set-pin'));
-            settingsPendingCount = Object.keys(pending).length + (pinChange ? 1 : 0);
+            Object.keys(stagedAudio).forEach(function(type) {
+                markPendingAround(document.getElementById('audio-' + type + '-status'));
+            });
+            settingsPendingCount = countPendingChanges(pending, pinChange, stagedAudio);
             renderApplyBar();
         }
 
@@ -2704,8 +2739,12 @@
             settingsTouched = {};
             pinChange = null;
             document.getElementById('set-pin').value = '';
+            // the staged sounds are forgotten: no file leaves this page
+            stagedAudio = {};
+            AUDIO_TYPES.forEach(cancelAudioRead);
             writeSettingsForm(settingsBaseline, {});
             updatePinControls();
+            renderAudioRows();
             setApplyStatus('', '');
             refreshSettingsPending();
         }
@@ -2747,8 +2786,9 @@
             }
         }
 
-        // APPLY: sends the settings that differ from the applied ones, and the PIN change if there is one.
-        // An invalid field stops it before anything is sent.
+        // APPLY: sends the settings that differ from the applied ones and the PIN change if there is one,
+        // then the staged sounds. An invalid field stops it before anything is sent, and no sound leaves
+        // unless the server accepted the settings.
         function applySettings() {
             if (settingsApplying || !settingsBaseline) return;
             var form = readSettingsForm();
@@ -2764,29 +2804,48 @@
             var patch = diffSettings(settingsBaseline, form.values);
             var pinSent = pinChange;
             if (pinSent) patch.apiPin = pinSent.value;
-            if (!Object.keys(patch).length) return;
+            var sendsSettings = Object.keys(patch).length > 0;
+            if (!sendsSettings && !Object.keys(stagedAudio).length) return;
             var seenAtSend = settingsUpdatesSeen;
             settingsApplying = true;
             setApplyStatus('', '');
             renderApplyBar();
-            fetchApi('/api/settings' + pinQuery(), {
+            // -> true when the server accepted the settings (or there were none to send)
+            var settingsSent = !sendsSettings ? Promise.resolve(true) : fetchApi('/api/settings' + pinQuery(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(patch)
             }).then(function(r) {
                 if (r.ok) {
-                    return r.json().then(function(saved) { settingsApplied(saved, pinSent, seenAtSend); });
+                    return r.json().then(function(saved) {
+                        settingsApplied(saved, pinSent, seenAtSend);
+                        return true;
+                    });
                 }
                 if (r.status === 400) {
-                    return r.json().then(settingsRejected);
+                    return r.json().then(settingsRejected).then(function() { return false; });
                 }
                 setApplyStatus(t('apply_failed').replace('{status}', 'HTTP ' + r.status), 'error');
+                return false;
             }, function() {
                 setApplyStatus(t('apply_offline'), 'error');
+                return false;
+            });
+            settingsSent.then(function(accepted) {
+                if (!accepted) return;
+                return flushStagedAudio().then(function(failed) {
+                    if (!failed.length) {
+                        setApplyStatus(t('applied'), 'ok');
+                        return;
+                    }
+                    var names = failed.map(function(type) { return t('audio_' + type); });
+                    setApplyStatus(t('apply_audio_failed').replace('{sounds}', names.join(', ')), 'error');
+                });
             }).catch(function() {
                 setApplyStatus(t('apply_failed').replace('{status}', '?'), 'error');
             }).then(function() {
                 settingsApplying = false;
+                renderAudioRows();
                 refreshSettingsPending();
             });
         }
@@ -2796,30 +2855,89 @@
             markSettingsDirty(e.target);
         });
 
+        // --- SOUNDS: a chosen file or CLEAR waits in stagedAudio; APPLY sends it, Discard forgets it ---
+
+        // The three sound rows. The chip says what the server holds; the name says what waits for APPLY.
+        function renderAudioRows() {
+            AUDIO_TYPES.forEach(function(type) {
+                var nameEl = document.getElementById('audio-' + type + '-name');
+                var statusEl = document.getElementById('audio-' + type + '-status');
+                if (!nameEl || !statusEl) return;
+                var staged = stagedAudio[type];
+                var text = audioLoaded[type] ? 'Uploaded' : '';
+                if (staged && staged.action === 'upload') text = t('audio_pending_upload').replace('{name}', staged.name);
+                else if (staged) text = t('audio_pending_clear');
+                nameEl.textContent = text;
+                nameEl.title = staged ? text : '';
+                nameEl.classList.toggle('pending', !!staged);
+                statusEl.textContent = audioLoaded[type] ? 'SET' : 'None';
+                statusEl.className = 'audio-status ' + (audioLoaded[type] ? 'set' : 'none');
+            });
+        }
+
+        // a file that is still being read for this sound is not staged when the read ends
+        function cancelAudioRead(type) {
+            audioReads[type] = (audioReads[type] || 0) + 1;
+        }
+
+        function stageAudio(type, change) {
+            stagedAudio = stageAudioChange(stagedAudio, audioLoaded, type, change);
+            setApplyStatus('', '');
+            renderAudioRows();
+            refreshSettingsPending();
+        }
+
         function uploadAudio(type, input) {
             var file = input.files[0];
             if (!file) return;
+            cancelAudioRead(type);
+            var read = audioReads[type];
             var reader = new FileReader();
             reader.onload = function(e) {
-                fetchApi('/api/audio/upload' + pinQuery(), {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ type: type, audio: e.target.result })
-                });
-                var nameEl = document.getElementById('audio-' + type + '-name');
-                var statusEl = document.getElementById('audio-' + type + '-status');
-                if (nameEl) nameEl.textContent = file.name;
-                if (statusEl) { statusEl.textContent = 'SET'; statusEl.className = 'audio-status set'; }
+                // CLEAR, Discard or another file came while this one was being read
+                if (audioReads[type] !== read) return;
+                stageAudio(type, { action: 'upload', name: file.name, data: e.target.result });
             };
             reader.readAsDataURL(file);
+            // so that choosing the same file again (after Discard) is a change for the browser
+            input.value = '';
         }
 
         function clearAudio(type) {
-            fetchApi('/api/audio/clear?type=' + type + (apiPin ? '&pin=' + encodeURIComponent(apiPin) : ''));
-            var nameEl = document.getElementById('audio-' + type + '-name');
-            var statusEl = document.getElementById('audio-' + type + '-status');
-            if (nameEl) nameEl.textContent = '';
-            if (statusEl) { statusEl.textContent = 'None'; statusEl.className = 'audio-status none'; }
+            cancelAudioRead(type);
+            stageAudio(type, { action: 'clear' });
+        }
+
+        // Sends the staged sounds, one after the other. A sound the server took stops being pending;
+        // one that fails stays in stagedAudio. -> a promise of the types that failed
+        function flushStagedAudio() {
+            var failed = [];
+            var chain = Promise.resolve();
+            AUDIO_TYPES.forEach(function(type) {
+                var sent = stagedAudio[type];
+                if (!sent) return;
+                chain = chain.then(function() {
+                    if (sent.action === 'upload') {
+                        return fetchApi('/api/audio/upload' + pinQuery(), {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ type: type, audio: sent.data })
+                        });
+                    }
+                    return fetchApi('/api/audio/clear?type=' + type + (apiPin ? '&pin=' + encodeURIComponent(apiPin) : ''));
+                }).then(function(r) {
+                    if (!r.ok) {
+                        failed.push(type);
+                        return;
+                    }
+                    audioLoaded[type] = sent.action === 'upload';
+                    // unless the operator staged something else for this sound while the request was on its way
+                    if (stagedAudio[type] === sent) delete stagedAudio[type];
+                }, function() {
+                    failed.push(type);
+                });
+            });
+            return chain.then(function() { return failed; });
         }
 
         // --- API ---
@@ -3823,22 +3941,13 @@
         });
 
         socket.on('audioUpdate', function(data) {
-            var types = [
-                { key: 'audioEnd', type: 'end' },
-                { key: 'audioWarning', type: 'warning' },
-                { key: 'audioDanger', type: 'danger' }
-            ];
-            types.forEach(function(t) {
-                if (data[t.key]) {
-                    document.getElementById('audio-' + t.type + '-name').textContent = 'Uploaded';
-                    document.getElementById('audio-' + t.type + '-status').textContent = 'SET';
-                    document.getElementById('audio-' + t.type + '-status').className = 'audio-status set';
-                } else {
-                    document.getElementById('audio-' + t.type + '-name').textContent = '';
-                    document.getElementById('audio-' + t.type + '-status').textContent = 'None';
-                    document.getElementById('audio-' + t.type + '-status').className = 'audio-status none';
-                }
+            audioLoaded = { end: !!data.audioEnd, warning: !!data.audioWarning, danger: !!data.audioDanger };
+            // a removal that waits for APPLY has nothing left to remove when the sound is gone
+            AUDIO_TYPES.forEach(function(type) {
+                if (stagedAudio[type] && stagedAudio[type].action === 'clear' && !audioLoaded[type]) delete stagedAudio[type];
             });
+            renderAudioRows();
+            refreshSettingsPending();
         });
 
         // --- AGENDA ---
