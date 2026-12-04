@@ -1,20 +1,15 @@
-const { app, BrowserWindow, ipcMain, screen, dialog, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, dialog, Tray, Menu, nativeImage, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const path = require('path');
+const outputLib = require('./lib/outputs');
 
 // Updates download automatically once the user clicks CHECK FOR UPDATES
 autoUpdater.autoDownload = true;
 
 let mainWindow = null;
-let presenterWindow = null;
 let serverInstance = null;
 let tray = null;
 let isQuitting = false;
-let presenterEnabled = false;
-let syncPresenterWindow = null;
-let syncPresenterEnabled = false;
-let timer2Window = null;
-let timer2Enabled = false;
 let httpsEnabled = false;
 
 const pageProtocol = () => (httpsEnabled ? 'https' : 'http');
@@ -29,7 +24,10 @@ if (!gotTheLock) {
 }
 
 function sendTimerCommand(cmd) {
-    fetch(pageProtocol() + `://127.0.0.1:3000/api/${cmd}`).catch(() => {});
+    // /api/... asks for the PIN whenever one is set
+    let pin = '';
+    try { pin = serverInstance.getSettings().apiPin; } catch (e) { /* no PIN */ }
+    fetch(outputLib.withPin(pageProtocol() + `://127.0.0.1:3000/api/${cmd}`, pin)).catch(() => {});
 }
 
 function showMainWindow() {
@@ -138,525 +136,207 @@ function createMainWindow() {
         mainWindow.show();
     });
 
-    // Closing the window (X) closes the main window AND the external display.
+    // Closing the window (X) closes the main window AND every output (display or window).
     // The app keeps running in the system tray; "Open Smart Timer Pro" brings it back.
     mainWindow.on('close', (e) => {
         if (!isQuitting) {
             e.preventDefault();
-            presenterEnabled = false;
-            if (presenterWindow && !presenterWindow.isDestroyed()) {
-                presenterWindow.close();
-                presenterWindow = null;
-            }
+            closeAllOutputs();
             mainWindow.hide();
         }
     });
 
     mainWindow.on('closed', () => {
         mainWindow = null;
-        if (presenterWindow && !presenterWindow.isDestroyed()) {
-            presenterWindow.close();
-            presenterWindow = null;
-        }
+        closeAllOutputs();
     });
 }
 
-function createPresenterWindow() {
-    const displays = screen.getAllDisplays();
+// --- OUTPUTS (Display and Window of each timer) ---
+// One manager for the three timers. outputLib.TIMERS describes them; lib/outputs.js holds the
+// pure rules (which screen, window options, exclusion), this part owns the real windows.
+const OUTPUT_TIMERS = Object.keys(outputLib.TIMERS);
+const outputWindows = {};   // outputWindows[timer][kind] = { win, displayId } while open
+const outputWanted = {};    // outputWanted[timer][kind] = true while the output must stay open
+OUTPUT_TIMERS.forEach((t) => {
+    outputWindows[t] = { display: null, window: null };
+    outputWanted[t] = { display: false, window: false };
+});
 
-    if (presenterWindow) {
-        presenterWindow.close();
-        presenterWindow = null;
-    }
-    presenterEnabled = true;
-
-    const hasExternalMonitor = displays.length > 1;
-
-    // Choose the display: never the primary when external displays exist.
-    // Saved choice first (only if it is not the primary), then the first
-    // non-primary display, then the fallback window mode on the primary.
-    let targetDisplay = null;
-    if (hasExternalMonitor) {
-        try {
-            if (serverInstance && serverInstance.getSettings) {
-                const savedId = serverInstance.getSettings().presenterDisplayId;
-                if (savedId !== undefined && savedId !== null && savedId !== '') {
-                    const found = displays.find((d) => d.id === Number(savedId) && displays.indexOf(d) !== 0);
-                    if (found) targetDisplay = found;
-                }
-            }
-        } catch (e) {
-            // ignore, use default
-        }
-        if (!targetDisplay) {
-            targetDisplay = displays.slice(1).find(() => true) || null;
-        }
-    }
-
-    let bounds = null;
-    if (targetDisplay) {
-        bounds = targetDisplay.bounds;
-    } else {
-        // no external display: fallback window on the primary (not fullscreen)
-        bounds = displays[0].bounds;
-    }
-
-    const { x, y, width, height } = bounds;
-
-    let bgMode = 'color';
-    if (serverInstance && serverInstance.getSettings) {
-        bgMode = serverInstance.getSettings().bgMode || 'color';
-    }
-    const isTransparent = bgMode === 'transparent';
-
-    const windowOpts = {
-        x: x,
-        y: y,
-        title: 'Smart Timer Pro - Presenter',
-        icon: path.join(__dirname, 'assets', 'icon.png'),
-        webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
-            contextIsolation: true,
-            nodeIntegration: false
-        },
-        backgroundColor: isTransparent ? '#00000000' : '#000000',
-        show: false,
-        autoHideMenuBar: true
-    };
-
-    if (hasExternalMonitor) {
-        windowOpts.width = width;
-        windowOpts.height = height;
-        windowOpts.fullscreen = true;
-        windowOpts.frame = false;
-        windowOpts.resizable = false;
-        windowOpts.thickFrame = false;
-        if (isTransparent) {
-            windowOpts.transparent = true;
-        }
-    } else {
-        windowOpts.width = 800;
-        windowOpts.height = 300;
-        windowOpts.frame = false;
-        windowOpts.thickFrame = false;
-        windowOpts.resizable = true;
-        windowOpts.alwaysOnTop = true;
-        if (isTransparent) {
-            windowOpts.transparent = true;
-            windowOpts.hasShadow = false;
-        }
-    }
-
-    presenterWindow = new BrowserWindow(windowOpts);
-
-    presenterWindow.loadURL(pageProtocol() + '://127.0.0.1:3000/presenter.html');
-
-    presenterWindow.once('ready-to-show', () => {
-        presenterWindow.show();
-    });
-
-    // Auto-recovery: if the presenter window crashes or is lost (e.g. display
-    // unplugged), reopen it automatically unless it was closed on purpose.
-    presenterWindow.on('closed', () => {
-        presenterWindow = null;
-        if (presenterEnabled && !isQuitting && mainWindow) {
-            setTimeout(() => {
-                if (presenterEnabled && !isQuitting && !presenterWindow && mainWindow) {
-                    createPresenterWindow();
-                }
-            }, 2000);
-        }
-    });
-
-    presenterWindow.webContents.on('render-process-gone', () => {
-        presenterWindow = null;
-        if (presenterEnabled && !isQuitting && mainWindow) {
-            setTimeout(() => {
-                if (presenterEnabled && !isQuitting && !presenterWindow && mainWindow) {
-                    createPresenterWindow();
-                }
-            }, 2000);
-        }
-    });
-}
-
-function togglePresenterWindow() {
-    if (presenterWindow) {
-        presenterEnabled = false;
-        presenterWindow.close();
-        presenterWindow = null;
-    } else {
-        createPresenterWindow();
+function outputSettings() {
+    try {
+        return (serverInstance && serverInstance.getSettings && serverInstance.getSettings()) || {};
+    } catch (e) {
+        return {};
     }
 }
 
-// --- SECOND PRESENTER (external sync timer) ---
-function createSyncPresenterWindow() {
-    const displays = screen.getAllDisplays();
-    syncPresenterEnabled = true;
-
-    let targetDisplay = null;
-    if (displays.length > 1) {
-        try {
-            if (serverInstance && serverInstance.getSettings) {
-                const savedId = serverInstance.getSettings().presenterSyncDisplayId;
-                if (savedId !== undefined && savedId !== null && savedId !== '') {
-                    const found = displays.find((d) => d.id === Number(savedId) && displays.indexOf(d) !== 0);
-                    if (found) targetDisplay = found;
-                }
-            }
-        } catch (e) { /* default */ }
-        if (!targetDisplay) targetDisplay = displays.slice(1).find(() => true) || null;
-    }
-
-    let windowOpts = {
-        title: 'Smart Timer Pro - External Sync',
-        icon: path.join(__dirname, 'assets', 'icon.png'),
-        webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
-            contextIsolation: true,
-            nodeIntegration: false
-        },
-        backgroundColor: '#000000',
-        show: false,
-        autoHideMenuBar: true
-    };
-
-    if (targetDisplay) {
-        const { x, y, width, height } = targetDisplay.bounds;
-        windowOpts.x = x;
-        windowOpts.y = y;
-        windowOpts.width = width;
-        windowOpts.height = height;
-        windowOpts.fullscreen = true;
-        windowOpts.frame = false;
-        windowOpts.resizable = false;
-        windowOpts.thickFrame = false;
-    } else {
-        // fallback window on the primary: restore the last saved position/size.
-        // Standard frame so the operator can drag it to any area.
-        windowOpts.width = 640;
-        windowOpts.height = 220;
-        windowOpts.resizable = true;
-        windowOpts.alwaysOnTop = true;
-        try {
-            if (serverInstance && serverInstance.getSettings) {
-                const s = serverInstance.getSettings();
-                if (Number.isFinite(s.syncWindowX) && Number.isFinite(s.syncWindowY)) {
-                    const work = displays[0] ? displays[0].workArea : null;
-                    const x = Math.round(s.syncWindowX);
-                    const y = Math.round(s.syncWindowY);
-                    if (work) {
-                        windowOpts.x = Math.min(Math.max(x, work.x), work.x + work.width - 120);
-                        windowOpts.y = Math.min(Math.max(y, work.y), work.y + work.height - 60);
-                    } else {
-                        windowOpts.x = x;
-                        windowOpts.y = y;
-                    }
-                }
-                if (Number.isFinite(s.syncWindowW) && s.syncWindowW >= 320) windowOpts.width = Math.round(s.syncWindowW);
-                if (Number.isFinite(s.syncWindowH) && s.syncWindowH >= 120) windowOpts.height = Math.round(s.syncWindowH);
-            }
-        } catch (e) { /* defaults */ }
-    }
-
-    syncPresenterWindow = new BrowserWindow(windowOpts);
-    syncPresenterWindow.loadURL(pageProtocol() + '://127.0.0.1:3000/presenter.html?view=sync');
-
-    // Remember the fallback window position/size so OPEN DISPLAY reopens it
-    // in the same area (fullscreen mode ignores these values).
-    let saveBoundsTimer = null;
-    const saveBounds = () => {
-        if (!syncPresenterWindow || syncPresenterWindow.isDestroyed()) return;
-        if (!serverInstance || !serverInstance.getSettings) return;
-        const s = serverInstance.getSettings();
-        if (s.presenterSyncDisplayId) return; // fullscreen on a display: skip
-        const b = syncPresenterWindow.getBounds();
-        try {
-            fetch(pageProtocol() + '://127.0.0.1:3000/api/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    syncWindowX: b.x,
-                    syncWindowY: b.y,
-                    syncWindowW: b.width,
-                    syncWindowH: b.height
-                })
-            }).catch(() => {});
-        } catch (e) { /* ignore */ }
-    };
-    const scheduleSaveBounds = () => {
-        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
-        saveBoundsTimer = setTimeout(saveBounds, 800);
-    };
-    syncPresenterWindow.on('moved', scheduleSaveBounds);
-    syncPresenterWindow.on('resized', scheduleSaveBounds);
-    syncPresenterWindow.on('closed', () => {
-        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+function getOutputStatus() {
+    const status = {};
+    OUTPUT_TIMERS.forEach((t) => {
+        status[t] = { display: !!outputWindows[t].display, window: !!outputWindows[t].window };
     });
-
-    syncPresenterWindow.once('ready-to-show', () => {
-        syncPresenterWindow.show();
-        broadcastSyncPresenterStatus(true);
-    });
-
-    // X on the window closes it for good (no auto-reopen)
-    syncPresenterWindow.on('close', () => {
-        syncPresenterEnabled = false;
-    });
-
-    syncPresenterWindow.on('closed', () => {
-        syncPresenterWindow = null;
-        broadcastSyncPresenterStatus(false);
-        if (syncPresenterEnabled && !isQuitting && mainWindow) {
-            setTimeout(() => {
-                if (syncPresenterEnabled && !isQuitting && !syncPresenterWindow && mainWindow) {
-                    createSyncPresenterWindow();
-                }
-            }, 2000);
-        }
-    });
-
-    // renderer crash recovery (only when the window was expected to stay open)
-    syncPresenterWindow.webContents.on('render-process-gone', () => {
-        if (!syncPresenterEnabled || isQuitting) return;
-        const dead = syncPresenterWindow;
-        syncPresenterWindow = null;
-        if (dead && !dead.isDestroyed()) dead.destroy();
-        setTimeout(() => {
-            if (syncPresenterEnabled && !isQuitting && !syncPresenterWindow && mainWindow) {
-                createSyncPresenterWindow();
-            }
-        }, 2000);
-    });
+    return status;
 }
 
-function broadcastSyncPresenterStatus(active) {
+function broadcastOutputStatus() {
     if (mainWindow && !mainWindow.isDestroyed()) {
-        try { mainWindow.webContents.send('sync-presenter-status', active); } catch (e) { /* ignore */ }
+        try { mainWindow.webContents.send('output-status', getOutputStatus()); } catch (e) { /* ignore */ }
     }
 }
 
-function toggleSyncPresenterWindow() {
-    if (syncPresenterWindow) {
-        // Close for good (the button toggles between OPEN and CLOSE DISPLAY)
-        syncPresenterEnabled = false;
-        syncPresenterWindow.close();
-        syncPresenterWindow = null;
-        broadcastSyncPresenterStatus(false);
-    } else {
-        createSyncPresenterWindow();
-    }
+function forgetOutput(timerKey, kind, entry) {
+    if (outputWindows[timerKey][kind] !== entry) return;
+    outputWindows[timerKey][kind] = null;
+    broadcastOutputStatus();
 }
 
-// --- SECOND TIMER PRESENTER (independent display output) ---
-function createTimer2PresenterWindow() {
+function openOutput(timerKey, kind) {
+    const timer = outputLib.TIMERS[timerKey];
     const displays = screen.getAllDisplays();
-    timer2Enabled = true;
+    const check = outputLib.canOpen(getOutputStatus(), timerKey, kind, displays);
+    if (!check.ok) return check;
 
-    let targetDisplay = null;
-    if (displays.length > 1) {
-        try {
-            if (serverInstance && serverInstance.getSettings) {
-                const savedId = serverInstance.getSettings().presenter2DisplayId;
-                if (savedId !== undefined && savedId !== null && savedId !== '') {
-                    const found = displays.find((d) => d.id === Number(savedId) && displays.indexOf(d) !== 0);
-                    if (found) targetDisplay = found;
-                }
-            }
-        } catch (e) { /* default */ }
-        if (!targetDisplay) targetDisplay = displays.slice(1).find(() => true) || null;
-    }
-
-    let windowOpts = {
-        title: 'Smart Timer Pro - Second Timer',
-        icon: path.join(__dirname, 'assets', 'icon.png'),
-        webPreferences: {
-            preload: path.join(__dirname, 'preload.js'),
-            contextIsolation: true,
-            nodeIntegration: false
-        },
-        backgroundColor: '#000000',
-        show: false,
-        autoHideMenuBar: true
+    const settings = outputSettings();
+    const opts = outputLib.windowOutputOptions(timerKey, kind, {
+        displays: displays,
+        settings: settings,
+        transparent: settings.bgMode === 'transparent'
+    });
+    if (!opts) return { ok: false, reason: 'no_display' };
+    opts.icon = path.join(__dirname, 'assets', 'icon.png');
+    opts.webPreferences = {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false
     };
 
-    if (targetDisplay) {
-        const { x, y, width, height } = targetDisplay.bounds;
-        windowOpts.x = x;
-        windowOpts.y = y;
-        windowOpts.width = width;
-        windowOpts.height = height;
-        windowOpts.fullscreen = true;
-        windowOpts.frame = false;
-        windowOpts.resizable = false;
-        windowOpts.thickFrame = false;
-    } else {
-        // fallback window on the primary: restore the last saved position/size
-        windowOpts.width = 640;
-        windowOpts.height = 220;
-        windowOpts.resizable = true;
-        windowOpts.alwaysOnTop = true;
-        try {
-            if (serverInstance && serverInstance.getSettings) {
-                const s = serverInstance.getSettings();
-                if (Number.isFinite(s.timer2WindowX) && Number.isFinite(s.timer2WindowY)) {
-                    const work = displays[0] ? displays[0].workArea : null;
-                    const x = Math.round(s.timer2WindowX);
-                    const y = Math.round(s.timer2WindowY);
-                    if (work) {
-                        windowOpts.x = Math.min(Math.max(x, work.x), work.x + work.width - 120);
-                        windowOpts.y = Math.min(Math.max(y, work.y), work.y + work.height - 60);
-                    } else {
-                        windowOpts.x = x;
-                        windowOpts.y = y;
-                    }
-                }
-                if (Number.isFinite(s.timer2WindowW) && s.timer2WindowW >= 320) windowOpts.width = Math.round(s.timer2WindowW);
-                if (Number.isFinite(s.timer2WindowH) && s.timer2WindowH >= 120) windowOpts.height = Math.round(s.timer2WindowH);
-            }
-        } catch (e) { /* defaults */ }
-    }
+    const target = kind === 'display' ? outputLib.pickDisplay(displays, settings[timer.displayIdKey]) : null;
+    const win = new BrowserWindow(opts);
+    const entry = { win: win, displayId: target ? target.id : null };
+    outputWindows[timerKey][kind] = entry;
+    outputWanted[timerKey][kind] = true;
 
-    timer2Window = new BrowserWindow(windowOpts);
-    timer2Window.loadURL(pageProtocol() + '://127.0.0.1:3000/presenter.html?view=timer2');
+    win.loadURL(outputLib.outputUrl(timerKey, pageProtocol() + '://127.0.0.1:3000'));
+    win.once('ready-to-show', () => {
+        if (!win.isDestroyed()) win.show();
+    });
 
-    let saveBoundsTimer = null;
-    const saveBounds = () => {
-        if (!timer2Window || timer2Window.isDestroyed()) return;
-        if (!serverInstance || !serverInstance.getSettings) return;
-        const s = serverInstance.getSettings();
-        if (s.presenter2DisplayId) return;
-        const b = timer2Window.getBounds();
-        try {
-            fetch(pageProtocol() + '://127.0.0.1:3000/api/settings', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    timer2WindowX: b.x,
-                    timer2WindowY: b.y,
-                    timer2WindowW: b.width,
-                    timer2WindowH: b.height
-                })
-            }).catch(() => {});
-        } catch (e) { /* ignore */ }
+    if (kind === 'window') rememberOutputBounds(timerKey, win);
+
+    // X on the window (or closeOutput) closes the output for good: no auto-reopen
+    win.on('close', () => {
+        outputWanted[timerKey][kind] = false;
+        forgetOutput(timerKey, kind, entry);
+    });
+
+    // A window that goes away while the output is still wanted (renderer crash) comes back
+    win.on('closed', () => {
+        forgetOutput(timerKey, kind, entry);
+        if (outputWanted[timerKey][kind] && !isQuitting) scheduleOutputRecovery(timerKey, kind);
+    });
+
+    win.webContents.on('render-process-gone', () => {
+        if (!outputWanted[timerKey][kind] || isQuitting) return;
+        if (!win.isDestroyed()) win.destroy();
+    });
+
+    broadcastOutputStatus();
+    return { ok: true };
+}
+
+function scheduleOutputRecovery(timerKey, kind) {
+    setTimeout(() => {
+        if (!outputWanted[timerKey][kind] || isQuitting || outputWindows[timerKey][kind]) return;
+        // the same output again; refused (other output open, screen gone) means it stays closed
+        const result = openOutput(timerKey, kind);
+        if (!result.ok) {
+            outputWanted[timerKey][kind] = false;
+            broadcastOutputStatus();
+        }
+    }, 2000);
+}
+
+// Remember the position and size of a Window output (800 ms after the last move or resize)
+function rememberOutputBounds(timerKey, win) {
+    const keys = outputLib.TIMERS[timerKey].boundsKeys;
+    let saveTimer = null;
+    const save = () => {
+        saveTimer = null;
+        if (win.isDestroyed() || win.isMinimized() || !serverInstance || !serverInstance.applyInternalSettings) return;
+        const b = win.getBounds();
+        const patch = {};
+        patch[keys.x] = b.x;
+        patch[keys.y] = b.y;
+        patch[keys.w] = b.width;
+        patch[keys.h] = b.height;
+        try { serverInstance.applyInternalSettings(patch); } catch (e) { /* ignore */ }
     };
-    const scheduleSaveBounds = () => {
-        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
-        saveBoundsTimer = setTimeout(saveBounds, 800);
+    const schedule = () => {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(save, 800);
     };
-    timer2Window.on('moved', scheduleSaveBounds);
-    timer2Window.on('resized', scheduleSaveBounds);
-    timer2Window.on('closed', () => {
-        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+    const events = ['moved', 'resized'];
+    // Electron only sends moved/resized on Windows and macOS
+    if (process.platform === 'linux') events.push('move', 'resize');
+    events.forEach((name) => win.on(name, schedule));
+    win.on('closed', () => {
+        if (saveTimer) clearTimeout(saveTimer);
     });
+}
 
-    timer2Window.once('ready-to-show', () => {
-        timer2Window.show();
-        broadcastTimer2PresenterStatus(true);
-    });
-
-    // X on the window closes it for good (no auto-reopen)
-    timer2Window.on('close', () => {
-        timer2Enabled = false;
-    });
-
-    timer2Window.on('closed', () => {
-        timer2Window = null;
-        broadcastTimer2PresenterStatus(false);
-        if (timer2Enabled && !isQuitting && mainWindow) {
-            setTimeout(() => {
-                if (timer2Enabled && !isQuitting && !timer2Window && mainWindow) {
-                    createTimer2PresenterWindow();
-                }
-            }, 2000);
+// kind omitted closes both kinds of that timer
+function closeOutput(timerKey, kind) {
+    if (!outputLib.TIMERS[timerKey]) return { ok: false };
+    const kinds = kind ? [kind] : outputLib.KINDS;
+    kinds.forEach((k) => {
+        if (!outputWindows[timerKey] || !(k in outputWindows[timerKey])) return;
+        outputWanted[timerKey][k] = false;
+        const entry = outputWindows[timerKey][k];
+        if (entry) {
+            forgetOutput(timerKey, k, entry);
+            if (!entry.win.isDestroyed()) entry.win.close();
         }
     });
+    return { ok: true };
+}
 
-    timer2Window.webContents.on('render-process-gone', () => {
-        if (!timer2Enabled || isQuitting) return;
-        const dead = timer2Window;
-        timer2Window = null;
-        if (dead && !dead.isDestroyed()) dead.destroy();
-        setTimeout(() => {
-            if (timer2Enabled && !isQuitting && !timer2Window && mainWindow) {
-                createTimer2PresenterWindow();
-            }
-        }, 2000);
+function closeAllOutputs() {
+    OUTPUT_TIMERS.forEach((t) => closeOutput(t));
+}
+
+// An unplugged screen closes the Display that was on it (and it stays closed)
+function closeLostDisplays() {
+    const open = [];
+    OUTPUT_TIMERS.forEach((t) => {
+        const entry = outputWindows[t].display;
+        if (entry) open.push({ timerKey: t, displayId: entry.displayId });
     });
+    outputLib.lostDisplayOutputs(open, screen.getAllDisplays()).forEach((t) => closeOutput(t, 'display'));
 }
 
-function broadcastTimer2PresenterStatus(active) {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-        try { mainWindow.webContents.send('timer2-presenter-status', active); } catch (e) { /* ignore */ }
-    }
-}
-
-function toggleTimer2PresenterWindow() {
-    if (timer2Window) {
-        // Close for good (the button toggles between OPEN and CLOSE DISPLAY)
-        timer2Enabled = false;
-        timer2Window.close();
-        timer2Window = null;
-        broadcastTimer2PresenterStatus(false);
-    } else {
-        createTimer2PresenterWindow();
-    }
+function autoOpenPresenter() {
+    const external = outputLib.externalDisplays(screen.getAllDisplays()).length > 0;
+    openOutput('main', external ? 'display' : 'window');
 }
 
 // --- IPC HANDLERS ---
-ipcMain.handle('toggle-presenter', () => {
-    togglePresenterWindow();
-    return presenterWindow !== null;
+ipcMain.handle('open-output', (event, timerKey, kind) => {
+    if (!outputLib.TIMERS[timerKey] || outputLib.KINDS.indexOf(kind) < 0) return { ok: false, reason: 'invalid' };
+    return openOutput(timerKey, kind);
 });
 
-ipcMain.handle('close-presenter', () => {
-    if (presenterWindow) {
-        presenterEnabled = false;
-        presenterWindow.close();
-        presenterWindow = null;
-    }
-    return true;
+ipcMain.handle('close-output', (event, timerKey, kind) => {
+    if (kind !== undefined && kind !== null && outputLib.KINDS.indexOf(kind) < 0) return { ok: false };
+    return closeOutput(timerKey, kind || undefined);
 });
 
-ipcMain.handle('toggle-timer2-presenter', () => {
-    toggleTimer2PresenterWindow();
-    return timer2Window !== null;
-});
+ipcMain.handle('get-output-status', () => getOutputStatus());
 
-ipcMain.handle('get-timer2-presenter-status', () => {
-    return timer2Window !== null;
-});
-
-ipcMain.handle('close-timer2-presenter', () => {
-    if (timer2Window) {
-        timer2Enabled = false;
-        timer2Window.close();
-        timer2Window = null;
-    }
-    return true;
-});
-
-ipcMain.handle('toggle-sync-presenter', () => {
-    toggleSyncPresenterWindow();
-    return syncPresenterWindow !== null;
-});
-
-ipcMain.handle('get-sync-presenter-status', () => {
-    return syncPresenterWindow !== null;
-});
-
-ipcMain.handle('close-sync-presenter', () => {
-    if (syncPresenterWindow) {
-        syncPresenterEnabled = false;
-        syncPresenterWindow.close();
-        syncPresenterWindow = null;
-    }
-    return true;
-});
-
-ipcMain.handle('get-presenter-status', () => {
-    return presenterWindow !== null;
+ipcMain.handle('open-web-timer', (event, timerKey) => {
+    if (!outputLib.TIMERS[timerKey]) return { ok: false };
+    return shell.openExternal(outputLib.outputUrl(timerKey, pageProtocol() + '://127.0.0.1:3000'))
+        .then(() => ({ ok: true }), () => ({ ok: false }));
 });
 
 ipcMain.handle('get-displays', () => {
@@ -700,12 +380,17 @@ app.whenReady().then(() => {
     createTray();
     createMainWindow();
 
-    // Optionally open the external display automatically at startup
+    // A screen that goes away takes its Display output with it
+    screen.on('display-removed', closeLostDisplays);
+    screen.on('display-metrics-changed', closeLostDisplays);
+
+    // Optionally open the main timer output automatically at startup
+    // (Display when there is an external monitor, otherwise a Window)
     try {
         const settingsPath = path.join(app.getPath('userData'), 'settings.json');
         const saved = JSON.parse(require('fs').readFileSync(settingsPath, 'utf8'));
         if (saved.autoOpenPresenter === true) {
-            setTimeout(() => createPresenterWindow(), 1500);
+            setTimeout(() => autoOpenPresenter(), 1500);
         }
     } catch (e) {
         // no saved settings yet
@@ -762,16 +447,5 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
     isQuitting = true;
-    presenterEnabled = false;
-    syncPresenterEnabled = false;
-    timer2Enabled = false;
-    if (presenterWindow) {
-        presenterWindow.close();
-    }
-    if (syncPresenterWindow) {
-        syncPresenterWindow.close();
-    }
-    if (timer2Window) {
-        timer2Window.close();
-    }
+    closeAllOutputs();
 });
