@@ -60,7 +60,6 @@ app.whenReady().then(async () => {
         body: JSON.stringify({
             warningThreshold: 120,
             dangerThreshold: 30,
-            prestartLabel: 'STARTS IN',
         }),
     });
 

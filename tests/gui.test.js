@@ -374,11 +374,17 @@ test('apply bar is last in the settings column', () => {
     assert.ok(tail.includes(' id="btn-apply-settings"'), 'btn-apply-settings sits in the apply bar');
     assert.ok(tail.includes(' id="apply-status"'), 'apply-status sits in the apply bar');
     assert.ok(tail.includes('onclick="applySettings()"'), 'APPLY still calls applySettings()');
-    // nothing but the status and the button: the bar closes right before </aside>
+    // phase 3: the change count, the status, then Discard and APPLY side by side; nothing else, and the bar
+    // closes right before </aside>
     const rest = tail
+        .replace(/<div id="apply-count"[^>]*><\/div>/, '')
         .replace(/<div id="apply-status"[^>]*><\/div>/, '')
-        .replace(/<button id="btn-apply-settings"[^>]*>[^<]*<\/button>/, '');
-    assert.match(rest, /^<div class="apply-bar">\s*<\/div>\s*$/, 'the apply bar holds only the status and the button and is the last child');
+        .replace(/<button type="button" id="btn-discard-settings"[^>]*>[^<]*<\/button>/, '')
+        .replace(/<button type="button" id="btn-apply-settings"[^>]*>[^<]*<\/button>/, '');
+    assert.match(rest, /^<div class="apply-bar">\s*<div class="apply-actions">\s*<\/div>\s*<\/div>\s*$/,
+        'the apply bar holds the count, the status and the two buttons, and is the last child');
+    assert.ok(tail.indexOf(' id="apply-count"') < tail.indexOf(' id="btn-discard-settings"'), 'the count comes before the buttons');
+    assert.ok(tail.indexOf(' id="btn-discard-settings"') < tail.indexOf(' id="btn-apply-settings"'), 'Discard comes before APPLY');
     // the sections scroll in their own box above the bar, so the bar never covers them
     const scroll = positionOf('<div class="settings-scroll">');
     assert.ok(scroll < positionOf('data-sec="main"'), 'the sections sit inside .settings-scroll');
@@ -537,11 +543,14 @@ test('live monitor time scales with its panel (finding D)', () => {
     assert.match(script, /ResizeObserver\(fitMonitorTime\)/, 'the time is fitted again when the panel changes width');
 });
 
-test('APPLY spans the apply bar (finding E)', () => {
+test('APPLY takes the width Discard leaves in the apply bar (finding E)', () => {
     const bar = cssRule('.apply-bar');
-    assert.match(bar, /flex-direction:\s*column;/, 'status and button are stacked');
+    assert.match(bar, /flex-direction:\s*column;/, 'count, status and buttons are stacked');
     assert.match(bar, /align-items:\s*stretch;/, 'children take the full width');
-    assert.match(cssRule('.apply-bar .btn-primary'), /width:\s*100%;/, 'APPLY is as wide as the bar');
+    // phase 3: Discard sits to the left of APPLY; APPLY is the wider of the two
+    assert.match(cssRule('.apply-actions'), /display:\s*flex;/, 'the two buttons share one row');
+    assert.match(cssRule('.apply-actions .btn-ghost'), /flex:\s*none;/, 'Discard keeps the width of its text');
+    assert.match(cssRule('.apply-actions .btn-primary'), /flex:\s*1 1 auto;/, 'APPLY takes the rest of the row');
 });
 
 // --- final review: fixes for the operator window ---
@@ -691,4 +700,376 @@ test('an unknown saved settings section falls back to main (review 5)', () => {
     const script = inlineScript();
     assert.match(script, /openSection\(settingsSectionKey\(saved\)\)/, 'the saved value goes through settingsSectionKey');
     assert.doesNotMatch(script, /data-sec="' \+ saved/, 'no selector is built from the saved value');
+});
+
+// --- phase 3, task 2: pending changes, apply only what changed, discard ---
+
+const { SETTINGS_SCHEMA } = require('../lib/settings-schema');
+
+const SETTINGS_HELPERS = [
+    'sameSettingValue', 'parseSettingsField', 'diffSettings', 'mergeRemoteSettings',
+    'settingsBaselineFrom', 'touchedSettingKeys', 'settingsFormValues', 'changesLabelKey',
+];
+
+// SETTINGS_FIELDS and the pure settings helpers of the page script, run outside the browser
+function settingsHelpers() {
+    const fields = inlineScript().match(/\n        var SETTINGS_FIELDS = (\[[\s\S]*?\n        \]);/);
+    assert.ok(fields, 'expected a top-level "var SETTINGS_FIELDS = [...];" in the script');
+    const code = 'var SETTINGS_FIELDS = ' + fields[1] + ';\n' + SETTINGS_HELPERS.map(pageFunctionSource).join('\n');
+    return new Function(code + '\nreturn { SETTINGS_FIELDS, ' + SETTINGS_HELPERS.join(', ') + ' };')();
+}
+
+function fieldById(fields, id) {
+    const field = fields.find((f) => f.id === id);
+    assert.ok(field, 'expected a SETTINGS_FIELDS record for ' + id);
+    return field;
+}
+
+// what the form holds when every field shows the server defaults: field id -> text or boolean
+function rawFormFor(h, baseline) {
+    const raw = {};
+    for (const f of h.SETTINGS_FIELDS) {
+        const v = baseline[f.key];
+        if (f.part) raw[f.id] = v[f.part];
+        else if (f.kind === 'checkbox') raw[f.id] = v === true;
+        else if (f.replaces) raw[f.id] = '';
+        else raw[f.id] = v === null ? '' : String(v);
+    }
+    return raw;
+}
+
+// the settings a fresh server answers with (the defaults of server.js, as the page receives them)
+function serverDefaults() {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    const m = src.match(/\nlet settings = (\{[\s\S]*?\n\});/);
+    assert.ok(m, 'expected "let settings = {...};" in server.js');
+    const out = new Function('return ' + m[1] + ';')();
+    delete out.apiPin;
+    out.apiPinEnabled = false;
+    return out;
+}
+
+test('parseSettingsField accepts 0 and rejects empty, text and out-of-range numbers', () => {
+    const { SETTINGS_FIELDS, parseSettingsField } = settingsHelpers();
+    const timerX = fieldById(SETTINGS_FIELDS, 'set-timer-x');
+    assert.deepStrictEqual(parseSettingsField(timerX, '0'), { ok: true, value: 0 }, '0 is a value, not "no value"');
+    assert.deepStrictEqual(parseSettingsField(timerX, '100'), { ok: true, value: 100 });
+    assert.deepStrictEqual(parseSettingsField(timerX, ' 37 '), { ok: true, value: 37 });
+    assert.deepStrictEqual(parseSettingsField(timerX, '12.5'), { ok: true, value: 12.5 });
+    for (const bad of ['', '   ', 'abc', '5x', '1e3', '--1', '101', '-1', '100.5', 'NaN', 'Infinity']) {
+        const out = parseSettingsField(timerX, bad);
+        assert.strictEqual(out.ok, false, JSON.stringify(bad) + ' must be refused');
+        assert.strictEqual(typeof out.error, 'string', 'a refusal says why');
+        assert.ok(!('value' in out), 'a refusal carries no value');
+    }
+    assert.strictEqual(parseSettingsField(timerX, '').error, 'empty');
+    assert.strictEqual(parseSettingsField(timerX, 'abc').error, 'not_a_number');
+    assert.strictEqual(parseSettingsField(timerX, '101').error, 'out_of_range');
+
+    // the limits of each field, not one rule for all
+    const warning = fieldById(SETTINGS_FIELDS, 'set-warning-thr');
+    assert.strictEqual(parseSettingsField(warning, '3').ok, false, 'the warning threshold starts at 5');
+    assert.deepStrictEqual(parseSettingsField(warning, '5'), { ok: true, value: 5 });
+    const port = fieldById(SETTINGS_FIELDS, 'set-osc-port');
+    assert.strictEqual(parseSettingsField(port, '9000.5').error, 'not_integer');
+    assert.strictEqual(parseSettingsField(port, '0').ok, false, 'port 0 is out of range');
+    assert.deepStrictEqual(parseSettingsField(port, '65535'), { ok: true, value: 65535 });
+
+    // the other kinds
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-seconds'), false), { ok: true, value: false });
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-seconds'), true), { ok: true, value: true });
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-seconds'), 'true').ok, false);
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-color-normal'), '#10B981'), { ok: true, value: '#10B981' });
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-color-normal'), 'red').ok, false);
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-webhook'), '  http://x/y '), { ok: true, value: 'http://x/y' });
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-webhook'), ''), { ok: true, value: '' }, 'an empty text is a value');
+    assert.strictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-font-custom'), ' ').error, 'empty', 'the custom font cannot be empty');
+    assert.deepStrictEqual(parseSettingsField(fieldById(SETTINGS_FIELDS, 'set-language'), 'pt'), { ok: true, value: 'pt' });
+    // a select whose options are numbers on the server gives numbers
+    const flash = fieldById(SETTINGS_FIELDS, 'set-flash-times');
+    assert.deepStrictEqual(parseSettingsField(flash, '6'), { ok: true, value: 6 });
+    assert.deepStrictEqual(parseSettingsField(flash, 'infinite'), { ok: true, value: 'infinite' });
+    assert.strictEqual(parseSettingsField(flash, '7').ok, false);
+    // the display select: no display is null, a display is its numeric id
+    const display = fieldById(SETTINGS_FIELDS, 'set-presenter-display');
+    assert.deepStrictEqual(parseSettingsField(display, ''), { ok: true, value: null });
+    assert.deepStrictEqual(parseSettingsField(display, '2528732444'), { ok: true, value: 2528732444 });
+});
+
+test('diffSettings returns only changed keys', () => {
+    const { diffSettings } = settingsHelpers();
+    const base = { timerX: 50, timerY: 46, showHours: true, colorNormal: '#10b981', webhookUrl: '',
+        presenterDisplayId: null, hotkeys: { toggle: 'Space', reset: 'KeyR', message: 'KeyM' } };
+    const same = JSON.parse(JSON.stringify(base));
+    assert.deepStrictEqual(diffSettings(base, same), {}, 'an untouched form has nothing to send');
+    // 50 -> 0: the value the old form could not send
+    assert.deepStrictEqual(diffSettings(base, Object.assign({}, same, { timerX: 0 })), { timerX: 0 });
+    assert.deepStrictEqual(diffSettings(base, Object.assign({}, same, { showHours: false, webhookUrl: 'http://x' })),
+        { showHours: false, webhookUrl: 'http://x' });
+    assert.deepStrictEqual(diffSettings(base, Object.assign({}, same, { presenterDisplayId: 7 })), { presenterDisplayId: 7 });
+    assert.deepStrictEqual(diffSettings(Object.assign({}, base, { presenterDisplayId: 7 }), same), { presenterDisplayId: null });
+    // an object value is compared by content and sent whole
+    const keys = { toggle: 'Space', reset: 'KeyT', message: 'KeyM' };
+    assert.deepStrictEqual(diffSettings(base, Object.assign({}, same, { hotkeys: keys })), { hotkeys: keys });
+    // no loose equality: the number 0 and the text '0', or 0 and false, are different values
+    assert.deepStrictEqual(diffSettings({ a: 0, b: 0 }, { a: '0', b: false }), { a: '0', b: false });
+    // a key the baseline does not have yet is a change
+    assert.deepStrictEqual(diffSettings({}, { timerX: 0 }), { timerX: 0 });
+    assert.deepStrictEqual(base, same, 'the baseline is not modified');
+});
+
+test('mergeRemoteSettings keeps touched fields and refreshes the rest', () => {
+    const { mergeRemoteSettings, diffSettings } = settingsHelpers();
+    // this station changed timerX to 10 and has not applied yet; another station applies timerY 80 and showHours false
+    const baseline = { timerX: 50, timerY: 46, showHours: true };
+    const form = { timerX: 10, timerY: 46, showHours: true };
+    const remote = { timerX: 50, timerY: 80, showHours: false };
+    const merged = mergeRemoteSettings(baseline, form, ['timerX'], remote);
+    assert.deepStrictEqual(merged.baseline, remote, 'the baseline is what the server holds now');
+    assert.deepStrictEqual(merged.formValues, { timerX: 10, timerY: 80, showHours: false },
+        'the touched field keeps the operator value, the others follow the server');
+    // Review Focus 1: APPLY then sends only what this operator changed
+    assert.deepStrictEqual(diffSettings(merged.baseline, merged.formValues), { timerX: 10 });
+
+    // the other station changed the same field: the operator value stays and is still pending
+    const clash = mergeRemoteSettings(baseline, form, ['timerX'], { timerX: 70, timerY: 46, showHours: true });
+    assert.strictEqual(clash.formValues.timerX, 10);
+    assert.deepStrictEqual(diffSettings(clash.baseline, clash.formValues), { timerX: 10 });
+    // ... and to the very same value: nothing is pending any more
+    const agree = mergeRemoteSettings(baseline, form, ['timerX'], { timerX: 10, timerY: 46, showHours: true });
+    assert.deepStrictEqual(diffSettings(agree.baseline, agree.formValues), {});
+
+    // a field the operator went through and left at the applied value is not a change: it follows the server
+    const back = mergeRemoteSettings(baseline, { timerX: 50, timerY: 46, showHours: true }, ['timerX'],
+        { timerX: 70, timerY: 46, showHours: true });
+    assert.strictEqual(back.formValues.timerX, 70);
+
+    // nothing touched: the form is the server
+    const idle = mergeRemoteSettings(baseline, baseline, [], remote);
+    assert.deepStrictEqual(idle.formValues, remote);
+    // the inputs are not modified, and the results do not share objects with them
+    assert.deepStrictEqual(baseline, { timerX: 50, timerY: 46, showHours: true });
+    assert.deepStrictEqual(form, { timerX: 10, timerY: 46, showHours: true });
+    assert.notStrictEqual(merged.baseline, remote);
+});
+
+test('every settings field in the form is listed in SETTINGS_FIELDS', () => {
+    const { SETTINGS_FIELDS } = settingsHelpers();
+    const kinds = ['number', 'checkbox', 'select', 'color', 'text'];
+    const listed = SETTINGS_FIELDS.map((f) => f.id);
+    assert.strictEqual(new Set(listed).size, listed.length, 'one record per field id');
+    for (const f of SETTINGS_FIELDS) {
+        assert.ok(kinds.includes(f.kind), f.id + ' has a known kind');
+        assert.strictEqual(typeof f.key, 'string', f.id + ' names its setting');
+    }
+    // every set-* and hotkey-* id of the three sections that go through APPLY, except the PIN (handled apart)
+    const inForm = [];
+    for (const sec of ['main', 'second', 'system']) {
+        const re = /\sid="((?:set|hotkey)-[^"]+)"/g;
+        const markup = sectionMarkup(sec);
+        let m;
+        while ((m = re.exec(markup))) if (m[1] !== 'set-pin') inForm.push(m[1]);
+    }
+    assert.ok(inForm.length >= 50, 'expected the settings fields in the markup, found ' + inForm.length);
+    assert.deepStrictEqual(inForm.filter((id) => !listed.includes(id)), [], 'fields of the form without a SETTINGS_FIELDS record');
+    assert.deepStrictEqual(listed.filter((id) => !inForm.includes(id)), [], 'SETTINGS_FIELDS records without a field in the form');
+    // External Sync keeps saving at once in this phase, and the PIN is handled apart
+    const sync = sectionMarkup('sync');
+    assert.deepStrictEqual(listed.filter((id) => sync.includes(' id="' + id + '"')), [], 'no External Sync field in SETTINGS_FIELDS');
+    assert.ok(!SETTINGS_FIELDS.some((f) => f.key === 'apiPin' || /^sync/.test(f.key)), 'no PIN and no sync setting in SETTINGS_FIELDS');
+    // the kind matches the control
+    for (const f of SETTINGS_FIELDS) {
+        const tag = html.match(new RegExp('<(input|select)\\b[^>]*\\sid="' + f.id + '"[^>]*>'));
+        assert.ok(tag, f.id + ' is an input or a select');
+        const type = (tag[0].match(/\stype="([^"]+)"/) || [])[1];
+        const kind = tag[1] === 'select' ? 'select' : (type === 'password' ? 'text' : type);
+        assert.strictEqual(f.kind, kind, 'kind of ' + f.id);
+    }
+});
+
+test('SETTINGS_FIELDS follows the rules of the server', () => {
+    const { SETTINGS_FIELDS } = settingsHelpers();
+    for (const f of SETTINGS_FIELDS) {
+        const rule = SETTINGS_SCHEMA[f.key];
+        assert.ok(rule, f.id + ': the server knows the setting ' + f.key);
+        if (f.kind === 'number') {
+            assert.strictEqual(rule.type, 'number', f.key + ' is a number on the server');
+            assert.strictEqual(f.min, rule.min, 'min of ' + f.id);
+            assert.strictEqual(f.max, rule.max, 'max of ' + f.id);
+            assert.strictEqual(f.integer === true, rule.integer === true, 'integer of ' + f.id);
+            // the limits written in the markup do not contradict the ones that are checked
+            const tag = html.match(new RegExp('<input\\b[^>]*\\sid="' + f.id + '"[^>]*>'))[0];
+            const min = (tag.match(/\smin="([^"]+)"/) || [])[1];
+            const max = (tag.match(/\smax="([^"]+)"/) || [])[1];
+            if (min !== undefined) assert.strictEqual(Number(min), f.min, 'min attribute of ' + f.id);
+            if (max !== undefined) assert.strictEqual(Number(max), f.max, 'max attribute of ' + f.id);
+        }
+        if (f.kind === 'checkbox') assert.strictEqual(rule.type, 'boolean', f.key + ' is true/false on the server');
+        if (f.kind === 'color') assert.strictEqual(rule.type, 'color', f.key + ' is a colour on the server');
+        if (f.values) assert.deepStrictEqual(f.values, rule.values, 'options of ' + f.id);
+        if (f.part) assert.strictEqual(rule.type, 'object', f.key + ' is an object on the server');
+    }
+});
+
+test('the form filled with the server defaults has nothing to apply', () => {
+    const h = settingsHelpers();
+    const baseline = h.settingsBaselineFrom(serverDefaults());
+    const keys = [...new Set(h.SETTINGS_FIELDS.map((f) => f.key))];
+    assert.deepStrictEqual(Object.keys(baseline).sort(), keys.sort(), 'the baseline has the settings of the form and nothing else');
+    assert.strictEqual(baseline.timerX, 50);
+    // a server that never stored shortcuts: the ones the page uses
+    assert.deepStrictEqual(baseline.hotkeys, { toggle: 'Space', reset: 'KeyR', message: 'KeyM' });
+    assert.deepStrictEqual(h.settingsBaselineFrom(Object.assign(serverDefaults(), { hotkeys: { toggle: 'KeyG' } })).hotkeys,
+        { toggle: 'KeyG', reset: '', message: '' }, 'stored shortcuts are taken as they are');
+
+    // even with every field marked as touched, reading the form back gives the baseline
+    const raw = rawFormFor(h, baseline);
+    const form = h.settingsFormValues(baseline, raw, keys);
+    assert.deepStrictEqual(form.errors, []);
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), {});
+});
+
+test('only the fields the operator changed are checked and sent', () => {
+    const h = settingsHelpers();
+    // an old settings file: a warning threshold below today's minimum of 5
+    const baseline = h.settingsBaselineFrom(Object.assign(serverDefaults(), { warningThreshold: 3 }));
+    const raw = rawFormFor(h, baseline);
+    assert.strictEqual(raw['set-warning-thr'], '3');
+
+    // the operator changes another field: the old value neither blocks APPLY nor travels with it
+    raw['set-timer-x'] = '0';
+    let form = h.settingsFormValues(baseline, raw, ['timerX']);
+    assert.deepStrictEqual(form.errors, [], 'an untouched field is not checked');
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), { timerX: 0 });
+
+    // once the operator edits that field it is checked like any other
+    raw['set-warning-thr'] = '2';
+    form = h.settingsFormValues(baseline, raw, ['timerX', 'warningThreshold']);
+    assert.deepStrictEqual(form.errors, [{ id: 'set-warning-thr', key: 'warningThreshold', error: 'out_of_range' }]);
+    // ... but typing the saved value back is not a change, so it is left alone again
+    raw['set-warning-thr'] = '3';
+    form = h.settingsFormValues(baseline, raw, ['timerX', 'warningThreshold']);
+    assert.deepStrictEqual(form.errors, [], 'the saved value typed back is not checked');
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), { timerX: 0 });
+    raw['set-warning-thr'] = '4';
+    assert.strictEqual(h.settingsFormValues(baseline, raw, ['warningThreshold']).errors.length, 1);
+    raw['set-warning-thr'] = '60';
+    form = h.settingsFormValues(baseline, raw, ['timerX', 'warningThreshold']);
+    assert.deepStrictEqual(form.errors, []);
+    assert.deepStrictEqual(h.diffSettings(baseline, form.values), { timerX: 0, warningThreshold: 60 });
+
+    // Review Focus 2: an empty number field is an error that names the field, never a default value
+    raw['set-timer-y'] = '';
+    form = h.settingsFormValues(baseline, raw, ['timerY']);
+    assert.deepStrictEqual(form.errors, [{ id: 'set-timer-y', key: 'timerY', error: 'empty' }]);
+    assert.strictEqual(form.values.timerY, 46, 'the value of an invalid field is not replaced');
+});
+
+test('settingsFormValues puts together the settings made of several fields', () => {
+    const h = settingsHelpers();
+    const baseline = h.settingsBaselineFrom(serverDefaults());
+    const read = (raw, touched) => {
+        const form = h.settingsFormValues(baseline, raw, h.touchedSettingKeys(touched, raw));
+        return { errors: form.errors, patch: h.diffSettings(baseline, form.values) };
+    };
+
+    // font: the select, or the custom text when the select says "custom"
+    let raw = rawFormFor(h, baseline);
+    raw['set-font'] = 'Arial, sans-serif';
+    assert.deepStrictEqual(read(raw, ['fontFamily']), { errors: [], patch: { fontFamily: 'Arial, sans-serif' } });
+    raw['set-font'] = 'custom';
+    raw['set-font-custom'] = " 'DIN', sans-serif ";
+    assert.deepStrictEqual(read(raw, ['fontFamily']), { errors: [], patch: { fontFamily: "'DIN', sans-serif" } });
+    raw['set-font-custom'] = '';
+    assert.deepStrictEqual(read(raw, ['fontFamily']),
+        { errors: [{ id: 'set-font-custom', key: 'fontFamily', error: 'empty' }], patch: {} }, 'no silent fallback font');
+
+    // message font "same as the timer": follows the timer font, also when only the timer font changes
+    raw = rawFormFor(h, baseline);
+    raw['set-caption-font'] = 'same';
+    assert.deepStrictEqual(read(raw, ['captionFont']), { errors: [], patch: { captionFont: baseline.fontFamily } });
+    raw['set-font'] = 'Impact, sans-serif';
+    assert.deepStrictEqual(read(raw, ['fontFamily']),
+        { errors: [], patch: { fontFamily: 'Impact, sans-serif', captionFont: 'Impact, sans-serif' } });
+    raw['set-caption-font'] = 'Georgia, serif';
+    assert.deepStrictEqual(read(raw, ['fontFamily']), { errors: [], patch: { fontFamily: 'Impact, sans-serif' } },
+        'a message font of its own does not follow the timer font');
+
+    // shortcuts: three fields, one setting
+    raw = rawFormFor(h, baseline);
+    raw['hotkey-reset'] = 'KeyT';
+    assert.deepStrictEqual(read(raw, ['hotkeys']),
+        { errors: [], patch: { hotkeys: { toggle: 'Space', reset: 'KeyT', message: 'KeyM' } } });
+});
+
+test('the change count has singular and plural in EN and PT', () => {
+    const { changesLabelKey } = settingsHelpers();
+    assert.strictEqual(changesLabelKey(0), 'changes_none');
+    assert.strictEqual(changesLabelKey(1), 'changes_one');
+    assert.strictEqual(changesLabelKey(2), 'changes_many');
+    assert.strictEqual(changesLabelKey(17), 'changes_many');
+    const I18N = i18nTable();
+    for (const lang of ['en', 'pt']) {
+        for (const key of ['changes_none', 'changes_one', 'changes_many', 'discard', 'applied', 'apply_invalid',
+            'apply_rejected', 'apply_failed', 'err_number', 'err_range', 'err_integer', 'err_empty',
+            'pin_remove', 'pin_keep', 'pin_remove_ph', 'pin_hint']) {
+            assert.ok(typeof I18N[lang][key] === 'string' && I18N[lang][key] !== '', lang + '.' + key + ' exists');
+        }
+        assert.match(I18N[lang].changes_one, /\b1\b/, lang + ': the singular says 1');
+        assert.ok(I18N[lang].changes_many.includes('{n}'), lang + ': the plural carries the number');
+        assert.notStrictEqual(I18N[lang].changes_one.replace('1', '{n}'), I18N[lang].changes_many, lang + ': singular and plural differ');
+    }
+    assert.strictEqual(I18N.en.changes_one, '1 change to apply');
+    assert.strictEqual(I18N.en.changes_many, '{n} changes to apply');
+    assert.strictEqual(I18N.pt.changes_one, '1 alteração por aplicar');
+    assert.strictEqual(I18N.pt.changes_many, '{n} alterações por aplicar');
+    // the PIN help no longer tells the operator to clear the box and save
+    assert.doesNotMatch(html, /Clear the box and save to remove the PIN/);
+});
+
+test('Discard, the change count and Remove PIN exist', () => {
+    assert.match(html, /<button type="button" id="btn-discard-settings" class="btn-ghost" onclick="discardSettings\(\)" data-i18n="discard" disabled>/,
+        'btn-discard-settings: ghost button, disabled until something changes');
+    assert.match(html, /<button type="button" id="btn-apply-settings" class="btn-primary" onclick="applySettings\(\)" data-i18n="apply" disabled>/,
+        'btn-apply-settings: disabled until something changes');
+    assert.match(html, /<div id="apply-count"[^>]*><\/div>/, 'apply-count');
+    assert.match(html, /<button type="button" id="btn-remove-pin" class="[^"]*\bhidden\b[^"]*" onclick="removePin\(\)" data-i18n="pin_remove">/,
+        'btn-remove-pin: hidden until a PIN is set');
+    assert.ok(sectionMarkup('system').includes(' id="btn-remove-pin"'), 'btn-remove-pin sits in the System section');
+    // the amber dot on the section head and on the group title
+    const dot = cssRule('.set-section.has-pending > .set-section-head .set-section-name::after,\n        .setting-group.has-pending > h3 .set-group-title::after');
+    assert.match(dot, /background:\s*var\(--amber\);/, 'the pending marker is amber');
+    assert.match(dot, /border-radius:\s*50%;/, 'the pending marker is a dot');
+});
+
+test('APPLY sends the difference; nothing in Settings saves on its own', () => {
+    const script = inlineScript();
+    const apply = pageFunctionSource('applySettings');
+    assert.match(apply, /diffSettings\(settingsBaseline, form\.values\)/, 'APPLY sends diffSettings(baseline, form)');
+    assert.match(apply, /if \(form\.errors\.length\)/, 'APPLY stops at the first invalid field');
+    assert.ok(apply.indexOf('form.errors.length') < apply.indexOf('fetchApi('), 'the check comes before the request');
+    assert.doesNotMatch(apply, /\|\|\s*(\d|')/, 'reading the form has no "|| default"');
+    assert.doesNotMatch(apply, /parseInt\(/, 'reading the form does not use parseInt');
+    assert.doesNotMatch(apply, /currentSettings\s*=/, 'the screen does not change before the server accepts');
+    assert.match(apply, /r\.status === 400/, 'a refusal of the server is told apart');
+
+    // a settingsUpdate is merged, never ignored
+    assert.doesNotMatch(script, /settingsDirty/, 'the old all-or-nothing flag is gone');
+    assert.match(pageFunctionSource('populateSettingsForm'), /mergeRemoteSettings\(/, 'the form takes server settings through mergeRemoteSettings');
+    const start = script.indexOf("socket.on('settingsUpdate'");
+    const handler = script.slice(start, script.indexOf('socket.on(', start + 1));
+    assert.match(handler, /populateSettingsForm\(s\);/, 'settingsUpdate always reaches the form');
+    assert.doesNotMatch(handler, /populateHotkeyFields\(/, 'settingsUpdate does not overwrite a pending shortcut');
+
+    // the shortcuts wait for APPLY: the only request with a hotkeys body is gone
+    assert.doesNotMatch(script, /JSON\.stringify\(\{ hotkeys: hotkeys \}\)/, 'capturing a key does not post');
+    assert.doesNotMatch(script, /currentSettings\.hotkeys = /, 'capturing a key does not change the shortcuts in use');
+    // requests to /api/settings left in the page: APPLY, the three display menus, the clock chip, External Sync
+    const posts = (script.match(/fetchApi\('\/api\/settings' \+ pinQuery\(\)/g) || []).length;
+    assert.strictEqual((script.match(/'\/api\/settings'/g) || []).length, posts, 'every settings request goes through fetchApi with the PIN');
+});
+
+test('the screenshot script posts no setting the server refuses', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'capture-screenshots.js'), 'utf8');
+    assert.doesNotMatch(src, /prestartLabel/, 'prestartLabel is not a setting any more');
 });

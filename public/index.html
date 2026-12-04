@@ -539,9 +539,24 @@
             padding: 14px 0 16px; border-top: 1px solid var(--border); background: var(--card);
             border-radius: 0 0 var(--radius-card) var(--radius-card);
         }
-        #apply-status { min-width: 0; font-size: 12px; color: var(--text-dim); }
+        #apply-count { min-width: 0; font-size: 12px; color: var(--text-dim); }
+        #apply-count.has-changes { color: var(--amber); }
+        #apply-status { min-width: 0; font-size: 12px; line-height: 1.4; color: var(--text-dim); overflow-wrap: anywhere; }
         #apply-status:empty { display: none; }
-        .apply-bar .btn-primary { width: 100%; height: 44px; }
+        #apply-status.is-ok { color: var(--green); }
+        #apply-status.is-error { color: var(--red); }
+        /* Discard to the left, APPLY takes the rest of the row */
+        .apply-actions { display: flex; gap: 8px; }
+        .apply-actions .btn-ghost { flex: none; height: 44px; }
+        .apply-actions .btn-primary { flex: 1 1 auto; min-width: 110px; height: 44px; }
+        .apply-actions button:disabled { opacity: 0.45; cursor: not-allowed; filter: none; }
+        .apply-actions .btn-ghost:disabled { border-color: var(--border); }
+        /* a section or a group that holds a change waiting for APPLY */
+        .set-section.has-pending > .set-section-head .set-section-name::after,
+        .setting-group.has-pending > h3 .set-group-title::after {
+            content: ''; display: inline-block; width: 7px; height: 7px; margin-left: 8px;
+            border-radius: 50%; background: var(--amber); vertical-align: middle;
+        }
         .setting-row {
             display: flex; align-items: center; justify-content: space-between;
             gap: 10px; flex-wrap: wrap;
@@ -967,7 +982,7 @@
                         <h3 tabindex="0" role="button" aria-expanded="true"><span class="set-group-title" data-i18n="grp_font_format">Font &amp; Format</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Font Family</span>
-                            <select id="set-font" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="onFontChange()">
+                            <select id="set-font" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="onFontChange(this)">
                                 <option value="'Courier New', monospace">Courier New (mono)</option>
                                 <option value="Arial, sans-serif">Arial</option>
                                 <option value="Helvetica, sans-serif">Helvetica</option>
@@ -989,19 +1004,19 @@
                         </div>
                         <div class="setting-row hidden" id="custom-font-row">
                             <span class="setting-label">Custom Font</span>
-                            <input type="text" id="set-font-custom" class="setting-input wide" placeholder="'My Font', monospace" onchange="markSettingsDirty()">
+                            <input type="text" id="set-font-custom" class="setting-input wide" placeholder="'My Font', monospace" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Show Seconds</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-seconds" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-seconds" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Show Hours</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-hours" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-hours" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1010,56 +1025,56 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_position_size">Position &amp; Size</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
-                            <input type="number" id="set-timer-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Y (%)</span>
-                            <input type="number" id="set-timer-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Size (vw)</span>
-                            <input type="number" id="set-timer-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_colors">Colors</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Normal</span>
-                            <input type="color" id="set-color-normal" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-color-normal" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Warning</span>
-                            <input type="color" id="set-color-warning" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-color-warning" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Danger</span>
-                            <input type="color" id="set-color-danger" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-color-danger" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Expired</span>
-                            <input type="color" id="set-color-expired" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-color-expired" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_thresholds_flash">Thresholds &amp; Flash</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Warning at</span>
-                            <input type="number" id="set-warning-thr" class="setting-input num" min="5" onchange="markSettingsDirty()">
+                            <input type="number" id="set-warning-thr" class="setting-input num" min="5" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Danger at</span>
-                            <input type="number" id="set-danger-thr" class="setting-input num" min="1" onchange="markSettingsDirty()">
+                            <input type="number" id="set-danger-thr" class="setting-input num" min="1" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Stop at Zero (countdown)</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-start-zero" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-start-zero" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="flash_times_label">Flash when expired</span>
-                            <select id="set-flash-times" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty()">
+                            <select id="set-flash-times" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty(this)">
                                 <option value="3">3x then solid red</option>
                                 <option value="6">6x then solid red</option>
                                 <option value="8">8x then solid red</option>
@@ -1074,7 +1089,7 @@
                         <div class="setting-row">
                             <span class="setting-label">Enabled</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-audio-end" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-audio-end" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1089,7 +1104,7 @@
                         <div class="setting-row">
                             <span class="setting-label">Enabled</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-audio-warning" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-audio-warning" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1104,7 +1119,7 @@
                         <div class="setting-row">
                             <span class="setting-label">Enabled</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-audio-danger" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-audio-danger" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1122,21 +1137,21 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="background">Background</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Mode</span>
-                            <select id="set-bg-mode" class="setting-input" style="width:160px" onchange="onBgModeChange()">
+                            <select id="set-bg-mode" class="setting-input" style="width:160px" onchange="onBgModeChange(this)">
                                 <option value="color">Color</option>
                                 <option value="transparent">Transparent (no bg)</option>
                             </select>
                         </div>
                         <div class="setting-row" id="bg-color-row">
                             <span class="setting-label">Background Color</span>
-                            <input type="color" id="set-bg-color" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-bg-color" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_logo">Logo</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Fit Mode</span>
-                            <select id="set-logo-fit" class="setting-input" style="width:140px" onchange="markSettingsDirty()">
+                            <select id="set-logo-fit" class="setting-input" style="width:140px" onchange="markSettingsDirty(this)">
                                 <option value="contain">Fit (contain)</option>
                                 <option value="cover">Fill (cover)</option>
                                 <option value="fill">Stretch (fill)</option>
@@ -1147,7 +1162,7 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_messages">Messages</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Caption / Message Font</span>
-                            <select id="set-caption-font" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty()">
+                            <select id="set-caption-font" class="setting-input" style="flex:1;min-width:150px;width:auto" onchange="markSettingsDirty(this)">
                                 <option value="'Anton', sans-serif">Anton (default)</option>
                                 <option value="'Bebas Neue', sans-serif">Bebas Neue</option>
                                 <option value="Montserrat, sans-serif">Montserrat</option>
@@ -1160,45 +1175,45 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_loading_bar">Loading Bar</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
-                            <input type="number" id="set-bar-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-bar-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Y (%)</span>
-                            <input type="number" id="set-bar-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-bar-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Width (%)</span>
-                            <input type="number" id="set-bar-width" class="setting-input num" min="5" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-bar-width" class="setting-input num" min="5" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Height (px)</span>
-                            <input type="number" id="set-bar-height" class="setting-input num" min="4" max="60" onchange="markSettingsDirty()">
+                            <input type="number" id="set-bar-height" class="setting-input num" min="4" max="60" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_traffic_light">Traffic Light</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
-                            <input type="number" id="set-semaforo-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-semaforo-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Y (%)</span>
-                            <input type="number" id="set-semaforo-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-semaforo-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Size (px)</span>
-                            <input type="number" id="set-semaforo-size" class="setting-input num" min="20" max="120" onchange="markSettingsDirty()">
+                            <input type="number" id="set-semaforo-size" class="setting-input num" min="20" max="120" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_clock">Clock</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
-                            <input type="number" id="set-clock-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-clock-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Y (%)</span>
-                            <input type="number" id="set-clock-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-clock-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                 </div>
@@ -1215,14 +1230,14 @@
                         <div class="setting-row">
                             <span class="setting-label">Show Seconds</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-timer2-seconds" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-timer2-seconds" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Show Hours</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-timer2-hours" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-timer2-hours" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1231,38 +1246,38 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_position_size">Position &amp; Size</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">X (%)</span>
-                            <input type="number" id="set-timer2-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer2-x" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Y (%)</span>
-                            <input type="number" id="set-timer2-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer2-y" class="setting-input num" min="0" max="100" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Size (vw)</span>
-                            <input type="number" id="set-timer2-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty()">
+                            <input type="number" id="set-timer2-size" class="setting-input num" min="4" max="40" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_colors">Colors</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">Background</span>
-                            <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-timer2-bg" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Normal</span>
-                            <input type="color" id="set-timer2-color-normal" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-timer2-color-normal" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Warning</span>
-                            <input type="color" id="set-timer2-color-warning" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-timer2-color-warning" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Danger</span>
-                            <input type="color" id="set-timer2-color-danger" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-timer2-color-danger" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label">Expired</span>
-                            <input type="color" id="set-timer2-color-expired" class="setting-input" onchange="markSettingsDirty()">
+                            <input type="color" id="set-timer2-color-expired" class="setting-input" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                 </div>
@@ -1363,7 +1378,7 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="language_label">Language</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">EN / PT</span>
-                            <select id="set-language" class="setting-input" style="width:200px" onchange="onLanguageChange()">
+                            <select id="set-language" class="setting-input" style="width:200px" onchange="onLanguageChange(this)">
                                 <option value="en">English</option>
                                 <option value="pt">Português</option>
                             </select>
@@ -1373,13 +1388,13 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_external_display">External Display</span></h3>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="presenter_display_label">External display</span>
-                            <select id="set-presenter-display" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="markSettingsDirty()"></select>
+                            <select id="set-presenter-display" class="setting-input" style="flex:1;min-width:0;width:auto" onchange="markSettingsDirty(this)"></select>
                         </div>
                         <p class="setting-hint" id="display-hint" style="display:none" data-i18n="display_hint">No external display detected — the timer opens in a small window.</p>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="auto_presenter_label">Open external display on app start</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-auto-presenter" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-auto-presenter" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1404,9 +1419,12 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_access_pin">Access PIN</span></h3>
                         <div class="setting-row">
                             <span class="setting-label">PIN (optional)</span>
-                            <input type="password" id="set-pin" class="setting-input" style="width:200px" placeholder="No PIN set">
+                            <input type="password" id="set-pin" class="setting-input" style="width:200px" placeholder="No PIN set" autocomplete="new-password" oninput="onPinInput()">
                         </div>
-                        <p class="setting-hint">When set, control commands require this PIN. Read-only displays keep working. The Companion module has a matching PIN field. Clear the box and save to remove the PIN.</p>
+                        <div class="setting-row hidden">
+                            <button type="button" id="btn-remove-pin" class="btn-small danger hidden" onclick="removePin()" data-i18n="pin_remove">REMOVE PIN</button>
+                        </div>
+                        <p class="setting-hint" data-i18n="pin_hint">When set, control commands require this PIN. Read-only displays keep working. The Companion module has a matching PIN field. Type a new PIN to change it, or use REMOVE PIN; both take effect with APPLY.</p>
                     </div>
                     <div class="setting-group">
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="event_profiles">Event Profiles</span></h3>
@@ -1429,26 +1447,26 @@
                         <h3 tabindex="0" role="button" aria-expanded="false"><span class="set-group-title" data-i18n="grp_webhook_osc">Webhook &amp; OSC (output)</span></h3>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="webhook_label">Webhook URL (POST on events)</span>
-                            <input type="text" id="set-webhook" class="setting-input" style="width:100%" placeholder="http://..." onchange="markSettingsDirty()">
+                            <input type="text" id="set-webhook" class="setting-input" style="width:100%" placeholder="http://..." onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="osc_label">OSC output</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-osc-enabled" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-osc-enabled" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="osc_host">OSC host</span>
-                            <input type="text" id="set-osc-host" class="setting-input" style="width:200px" placeholder="192.168.1.10" onchange="markSettingsDirty()">
+                            <input type="text" id="set-osc-host" class="setting-input" style="width:200px" placeholder="192.168.1.10" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="osc_port">OSC port</span>
-                            <input type="number" id="set-osc-port" class="setting-input" style="width:200px" onchange="markSettingsDirty()">
+                            <input type="number" id="set-osc-port" class="setting-input" style="width:200px" onchange="markSettingsDirty(this)">
                         </div>
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="osc_path">OSC path prefix</span>
-                            <input type="text" id="set-osc-path" class="setting-input" style="width:200px" placeholder="/stp" onchange="markSettingsDirty()">
+                            <input type="text" id="set-osc-path" class="setting-input" style="width:200px" placeholder="/stp" onchange="markSettingsDirty(this)">
                         </div>
                     </div>
                     <div class="setting-group">
@@ -1456,7 +1474,7 @@
                         <div class="setting-row">
                             <span class="setting-label" data-i18n="https_label">HTTPS (requires app restart)</span>
                             <label class="toggle-switch">
-                                <input type="checkbox" id="set-https" onchange="markSettingsDirty()">
+                                <input type="checkbox" id="set-https" onchange="markSettingsDirty(this)">
                                 <span class="toggle-slider"></span>
                             </label>
                         </div>
@@ -1484,8 +1502,12 @@
             </div>
 
             <div class="apply-bar">
-                <div id="apply-status"></div>
-                <button id="btn-apply-settings" class="btn-primary" onclick="applySettings()" data-i18n="apply">APPLY</button>
+                <div id="apply-count" data-count="0"></div>
+                <div id="apply-status" role="status"></div>
+                <div class="apply-actions">
+                    <button type="button" id="btn-discard-settings" class="btn-ghost" onclick="discardSettings()" data-i18n="discard" disabled>DISCARD</button>
+                    <button type="button" id="btn-apply-settings" class="btn-primary" onclick="applySettings()" data-i18n="apply" disabled>APPLY</button>
+                </div>
             </div>
         </aside>
     </div>
@@ -1628,6 +1650,9 @@
             return known.indexOf(saved) >= 0 ? saved : 'main';
         }
 
+        // opens the section and the group that hold a settings field; set by the accordion below
+        var revealSettingsField = function() {};
+
         // --- SETTINGS ACCORDION: one section open at a time; inside it, one group open at a time ---
         (function() {
             var SECTION_KEY = 'stp_settings_section';
@@ -1665,6 +1690,15 @@
                 for (var i = 0; i < titles.length; i++) setOpen(titles[i], false);
                 if (!wasOpen) setOpen(h3, true);
             }
+
+            revealSettingsField = function(el) {
+                var section = closestIn(el, '.set-section');
+                var group = closestIn(el, '.setting-group');
+                if (!section || !group) return;
+                var titles = section.querySelectorAll('.setting-group > h3');
+                for (var i = 0; i < titles.length; i++) setOpen(titles[i], titles[i].parentElement === group);
+                openSection(section.getAttribute('data-sec'));
+            };
 
             panel.addEventListener('click', function(e) {
                 var head = closestIn(e.target, '.set-section-head');
@@ -1796,6 +1830,23 @@
                 session_name_ph: 'Session name...',
                 pin_ph: 'No PIN set',
                 pin_set_ph: 'PIN is set (type new to change, leave empty to keep)',
+                pin_remove_ph: 'PIN will be removed on APPLY',
+                pin_remove: 'REMOVE PIN',
+                pin_keep: 'KEEP PIN',
+                pin_hint: 'When set, control commands require this PIN. Read-only displays keep working. The Companion module has a matching PIN field. Type a new PIN to change it, or use REMOVE PIN; both take effect with APPLY.',
+                discard: 'DISCARD',
+                changes_none: 'No changes to apply',
+                changes_one: '1 change to apply',
+                changes_many: '{n} changes to apply',
+                applied: 'APPLIED \u2713',
+                apply_invalid: 'Not applied. {field}: {reason}.',
+                apply_rejected: 'Not applied. The server refused: {details}',
+                apply_failed: 'Not applied. The request failed ({status}).',
+                apply_offline: 'Not applied. No connection to the server.',
+                err_number: 'enter a number',
+                err_range: 'enter a number from {min} to {max}',
+                err_integer: 'enter a whole number',
+                err_empty: 'it cannot be empty',
                 custom_opt: 'Custom...',
                 auto_presenter_label: 'Open external display on app start',
                 presenter_display_label: 'External display',
@@ -1933,6 +1984,23 @@
                 session_name_ph: 'Nome da sessão...',
                 pin_ph: 'Sem PIN definido',
                 pin_set_ph: 'PIN definido (escreve novo para alterar, vazio mantém)',
+                pin_remove_ph: 'O PIN é removido ao APLICAR',
+                pin_remove: 'REMOVER PIN',
+                pin_keep: 'MANTER PIN',
+                pin_hint: 'Com PIN definido, os comandos de controlo pedem este PIN. Os ecrãs só de leitura continuam a funcionar. O módulo Companion tem um campo de PIN igual. Para o mudar escreve um PIN novo; para o tirar usa REMOVER PIN. As duas coisas só valem depois de APLICAR.',
+                discard: 'DESCARTAR',
+                changes_none: 'Sem alterações por aplicar',
+                changes_one: '1 alteração por aplicar',
+                changes_many: '{n} alterações por aplicar',
+                applied: 'APLICADO \u2713',
+                apply_invalid: 'Não aplicado. {field}: {reason}.',
+                apply_rejected: 'Não aplicado. O servidor recusou: {details}',
+                apply_failed: 'Não aplicado. O pedido falhou ({status}).',
+                apply_offline: 'Não aplicado. Sem ligação ao servidor.',
+                err_number: 'escreve um número',
+                err_range: 'escreve um número de {min} a {max}',
+                err_integer: 'escreve um número inteiro',
+                err_empty: 'não pode ficar vazio',
                 custom_opt: 'Personalizado...',
                 auto_presenter_label: 'Abrir ecrã externo ao iniciar a app',
                 presenter_display_label: 'Ecrã externo',
@@ -2009,10 +2077,8 @@
             document.querySelectorAll('[data-i18n-ph]').forEach(function(el) {
                 el.placeholder = t(el.getAttribute('data-i18n-ph'));
             });
-            var pinEl = document.getElementById('set-pin');
-            if (pinEl) {
-                pinEl.placeholder = (currentSettings && currentSettings.apiPinEnabled) ? t('pin_set_ph') : t('pin_ph');
-            }
+            updatePinControls();
+            renderApplyBar();
             updateIndicatorButtons(currentSettings.statusIndicator);
             var go = document.getElementById('btn-go');
             if (go && !go.classList.contains('hidden')) go.textContent = t('go');
@@ -2058,7 +2124,14 @@
                     return '<option value="' + d.id + '"' + sel + '>' + displayLabel(d, lang) + '</option>';
                 }).join('');
                 var sel = document.getElementById('set-presenter-display');
+                // a display chosen in the form and not applied yet stays chosen
+                var chosen = sel && settingsTouched.presenterDisplayId ? sel.value : null;
                 if (sel) sel.innerHTML = options;
+                if (sel && chosen !== null) {
+                    sel.value = chosen;
+                    if (sel.selectedIndex < 0 && sel.options.length) sel.selectedIndex = 0;
+                    refreshSettingsPending();
+                }
                 if (displayList.length === 0) {
                     var hint = document.getElementById('display-hint');
                     if (hint) hint.style.display = '';
@@ -2164,234 +2237,564 @@
             defaultPresets: []
         };
 
-        function fontToDropdown(f) {
-            var map = {
-                "'Courier New', monospace": "'Courier New', monospace",
-                "Arial, sans-serif": "Arial, sans-serif",
-                "Helvetica, sans-serif": "Helvetica, sans-serif",
-                "'Segoe UI', sans-serif": "'Segoe UI', sans-serif",
-                "Roboto, sans-serif": "Roboto, sans-serif",
-                "Verdana, sans-serif": "Verdana, sans-serif",
-                "Tahoma, sans-serif": "Tahoma, sans-serif",
-                "'Trebuchet MS', sans-serif": "'Trebuchet MS', sans-serif",
-                "Consolas, monospace": "Consolas, monospace",
-                "Georgia, serif": "Georgia, serif",
-                "'Times New Roman', serif": "'Times New Roman', serif",
-                "Impact, sans-serif": "Impact, sans-serif",
-                "Orbitron, sans-serif": "Orbitron, sans-serif",
-                "'Anton', sans-serif": "'Anton', sans-serif",
-                "'Bebas Neue', sans-serif": "'Bebas Neue', sans-serif",
-                "Montserrat, sans-serif": "Montserrat, sans-serif"
-            };
-            return map[f] || 'custom';
+        // --- SETTINGS: the form, the applied settings, and the difference between them ---
+        // One record per field of the Settings column that is a setting. External Sync is not here
+        // (its fields still save at once) and neither is the PIN (it has its own two controls).
+        //   id, key   the field and the setting it edits
+        //   kind      'number' | 'checkbox' | 'select' | 'color' | 'text'
+        //   min, max, integer   limits of a number, the same as in lib/settings-schema.js
+        //   values    options of a select as the server stores them (a numeric option is a number)
+        //   numeric   a select of numeric ids; nothing selected is null
+        //   required  a text that cannot be empty
+        //   other     the option of a select that stands for "a value that is not in the list"
+        //   replaces  this field gives the value when the first field of the same key holds that option
+        //   sameAs    the option 'same' stands for the value of that other setting
+        //   part      this field is one property of an object setting; fallback is its value while the
+        //             server has never stored the setting
+        var SETTINGS_FIELDS = [
+            { id: 'set-font', key: 'fontFamily', kind: 'select', other: 'custom' },
+            { id: 'set-font-custom', key: 'fontFamily', kind: 'text', replaces: 'custom', required: true },
+            { id: 'set-seconds', key: 'showSeconds', kind: 'checkbox' },
+            { id: 'set-hours', key: 'showHours', kind: 'checkbox' },
+            { id: 'set-timer-x', key: 'timerX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer-y', key: 'timerY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer-size', key: 'timerSize', kind: 'number', min: 4, max: 40 },
+            { id: 'set-color-normal', key: 'colorNormal', kind: 'color' },
+            { id: 'set-color-warning', key: 'colorWarning', kind: 'color' },
+            { id: 'set-color-danger', key: 'colorDanger', kind: 'color' },
+            { id: 'set-color-expired', key: 'colorExpired', kind: 'color' },
+            { id: 'set-warning-thr', key: 'warningThreshold', kind: 'number', min: 5, max: 359999 },
+            { id: 'set-danger-thr', key: 'dangerThreshold', kind: 'number', min: 1, max: 359999 },
+            { id: 'set-start-zero', key: 'stopAtZero', kind: 'checkbox' },
+            { id: 'set-flash-times', key: 'flashTimes', kind: 'select', values: [3, 6, 8, 'infinite'] },
+            { id: 'set-audio-end', key: 'audioEndEnabled', kind: 'checkbox' },
+            { id: 'set-audio-warning', key: 'audioWarningEnabled', kind: 'checkbox' },
+            { id: 'set-audio-danger', key: 'audioDangerEnabled', kind: 'checkbox' },
+            { id: 'set-bg-mode', key: 'bgMode', kind: 'select', values: ['color', 'transparent'] },
+            { id: 'set-bg-color', key: 'bgColor', kind: 'color' },
+            { id: 'set-logo-fit', key: 'logoFit', kind: 'select', values: ['contain', 'cover', 'fill'] },
+            { id: 'set-caption-font', key: 'captionFont', kind: 'select', sameAs: 'fontFamily' },
+            { id: 'set-bar-x', key: 'barX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-bar-y', key: 'barY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-bar-width', key: 'barWidth', kind: 'number', min: 5, max: 100 },
+            { id: 'set-bar-height', key: 'barHeight', kind: 'number', min: 4, max: 60 },
+            { id: 'set-semaforo-x', key: 'semaforoX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-semaforo-y', key: 'semaforoY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-semaforo-size', key: 'semaforoSize', kind: 'number', min: 20, max: 120 },
+            { id: 'set-clock-x', key: 'clockX', kind: 'number', min: 0, max: 100 },
+            { id: 'set-clock-y', key: 'clockY', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-seconds', key: 'timer2ShowSeconds', kind: 'checkbox' },
+            { id: 'set-timer2-hours', key: 'timer2ShowHours', kind: 'checkbox' },
+            { id: 'set-timer2-x', key: 'timer2X', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-y', key: 'timer2Y', kind: 'number', min: 0, max: 100 },
+            { id: 'set-timer2-size', key: 'timer2Size', kind: 'number', min: 4, max: 40 },
+            { id: 'set-timer2-bg', key: 'timer2BgColor', kind: 'color' },
+            { id: 'set-timer2-color-normal', key: 'timer2ColorNormal', kind: 'color' },
+            { id: 'set-timer2-color-warning', key: 'timer2ColorWarning', kind: 'color' },
+            { id: 'set-timer2-color-danger', key: 'timer2ColorDanger', kind: 'color' },
+            { id: 'set-timer2-color-expired', key: 'timer2ColorExpired', kind: 'color' },
+            { id: 'set-language', key: 'language', kind: 'select', values: ['en', 'pt'] },
+            { id: 'set-presenter-display', key: 'presenterDisplayId', kind: 'select', numeric: true },
+            { id: 'set-auto-presenter', key: 'autoOpenPresenter', kind: 'checkbox' },
+            { id: 'hotkey-toggle', key: 'hotkeys', kind: 'text', part: 'toggle', fallback: 'Space' },
+            { id: 'hotkey-reset', key: 'hotkeys', kind: 'text', part: 'reset', fallback: 'KeyR' },
+            { id: 'hotkey-message', key: 'hotkeys', kind: 'text', part: 'message', fallback: 'KeyM' },
+            { id: 'set-webhook', key: 'webhookUrl', kind: 'text' },
+            { id: 'set-osc-enabled', key: 'oscEnabled', kind: 'checkbox' },
+            { id: 'set-osc-host', key: 'oscHost', kind: 'text' },
+            { id: 'set-osc-port', key: 'oscPort', kind: 'number', min: 1, max: 65535, integer: true },
+            { id: 'set-osc-path', key: 'oscPath', kind: 'text' },
+            { id: 'set-https', key: 'httpsEnabled', kind: 'checkbox' }
+        ];
+
+        // The functions from here to changesLabelKey touch no element of the page: tests/gui.test.js runs them.
+
+        // true when two setting values are the same; an object (the shortcuts) is compared by content
+        function sameSettingValue(a, b) {
+            if (a === b) return true;
+            if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
+            var keysA = Object.keys(a);
+            if (keysA.length !== Object.keys(b).length) return false;
+            for (var i = 0; i < keysA.length; i++) {
+                if (!Object.prototype.hasOwnProperty.call(b, keysA[i])) return false;
+                if (!sameSettingValue(a[keysA[i]], b[keysA[i]])) return false;
+            }
+            return true;
         }
 
-        function getSelectedFont() {
-            var sel = document.getElementById('set-font').value;
-            if (sel === 'custom') {
-                return document.getElementById('set-font-custom').value || "'Courier New', monospace";
+        // raw: what the field holds (text, or true/false for a checkbox).
+        // -> { ok: true, value } with the value as the server stores it, or { ok: false, error } with
+        //    'empty' | 'not_a_number' | 'not_integer' | 'out_of_range' | 'not_a_color' | 'not_an_option' | 'not_boolean'.
+        //    0 is a value like any other; an empty number field is an error, never a default.
+        function parseSettingsField(field, raw) {
+            if (field.kind === 'checkbox') {
+                return typeof raw === 'boolean' ? { ok: true, value: raw } : { ok: false, error: 'not_boolean' };
             }
-            return sel;
+            var text = raw === undefined || raw === null ? '' : String(raw).trim();
+            var isNumber = /^[+-]?(\d+\.?\d*|\.\d+)$/.test(text);
+            if (field.kind === 'number') {
+                if (text === '') return { ok: false, error: 'empty' };
+                if (!isNumber) return { ok: false, error: 'not_a_number' };
+                var n = Number(text);
+                if (field.integer && Math.floor(n) !== n) return { ok: false, error: 'not_integer' };
+                if (field.min !== undefined && n < field.min) return { ok: false, error: 'out_of_range' };
+                if (field.max !== undefined && n > field.max) return { ok: false, error: 'out_of_range' };
+                return { ok: true, value: n };
+            }
+            if (field.kind === 'color') {
+                return /^#[0-9a-fA-F]{6}$/.test(text) ? { ok: true, value: text } : { ok: false, error: 'not_a_color' };
+            }
+            if (field.kind === 'select' && field.numeric) {
+                if (text === '') return { ok: true, value: null };
+                return isNumber ? { ok: true, value: Number(text) } : { ok: false, error: 'not_a_number' };
+            }
+            if (field.kind === 'select' && field.values) {
+                for (var i = 0; i < field.values.length; i++) {
+                    if (String(field.values[i]) === text) return { ok: true, value: field.values[i] };
+                }
+                return { ok: false, error: 'not_an_option' };
+            }
+            if (field.required && text === '') return { ok: false, error: 'empty' };
+            return { ok: true, value: text };
         }
 
-        function onFontChange() {
-            var sel = document.getElementById('set-font').value;
-            if (sel === 'custom') {
-                document.getElementById('custom-font-row').classList.remove('hidden');
-            } else {
-                document.getElementById('custom-font-row').classList.add('hidden');
-            }
-            markSettingsDirty();
+        // -> only the keys of formValues whose value is not the one of the baseline
+        function diffSettings(baseline, formValues) {
+            var out = {};
+            Object.keys(formValues).forEach(function(key) {
+                if (!sameSettingValue(baseline[key], formValues[key])) out[key] = formValues[key];
+            });
+            return out;
         }
 
-        function onBgModeChange() {
-            var mode = document.getElementById('set-bg-mode').value;
-            if (mode === 'transparent') {
-                document.getElementById('bg-color-row').classList.add('hidden');
-            } else {
-                document.getElementById('bg-color-row').classList.remove('hidden');
-            }
-            markSettingsDirty();
+        // The server has new settings (another station applied, or this one did) while the form may hold
+        // changes that were not applied yet. remote becomes the baseline. A key in touched keeps the value
+        // of the operator when it is a change (it differs from the old baseline); every other key follows remote.
+        function mergeRemoteSettings(baseline, formValues, touched, remote) {
+            var next = {};
+            var values = {};
+            Object.keys(remote).forEach(function(key) {
+                var mine = touched.indexOf(key) >= 0 &&
+                    Object.prototype.hasOwnProperty.call(formValues, key) &&
+                    !sameSettingValue(formValues[key], baseline[key]);
+                next[key] = remote[key];
+                values[key] = mine ? formValues[key] : remote[key];
+            });
+            return { baseline: next, formValues: values };
         }
 
-        function onLanguageChange() {
-            markSettingsDirty();
-            applyLanguage();
-        }
-
-        function populateSettingsForm(s) {
-            document.getElementById('set-font').value = fontToDropdown(s.fontFamily);
-            if (fontToDropdown(s.fontFamily) === 'custom') {
-                document.getElementById('set-font-custom').value = s.fontFamily || '';
-                document.getElementById('custom-font-row').classList.remove('hidden');
-            } else {
-                document.getElementById('custom-font-row').classList.add('hidden');
-            }
-            document.getElementById('set-seconds').checked = s.showSeconds !== false;
-            document.getElementById('set-hours').checked = s.showHours !== false;
-            document.getElementById('set-color-normal').value = s.colorNormal || '#10b981';
-            document.getElementById('set-color-warning').value = s.colorWarning || '#f59e0b';
-            document.getElementById('set-color-danger').value = s.colorDanger || '#f97316';
-            document.getElementById('set-color-expired').value = s.colorExpired || '#ef4444';
-            document.getElementById('set-bg-color').value = s.bgColor || '#000000';
-            document.getElementById('set-bg-mode').value = s.bgMode || 'color';
-            if ((s.bgMode || 'color') === 'transparent') {
-                document.getElementById('bg-color-row').classList.add('hidden');
-            } else {
-                document.getElementById('bg-color-row').classList.remove('hidden');
-            }
-            document.getElementById('set-warning-thr').value = s.warningThreshold || 120;
-            document.getElementById('set-danger-thr').value = s.dangerThreshold || 30;
-            document.getElementById('set-start-zero').checked = s.stopAtZero !== false;
-            var ftEl = document.getElementById('set-flash-times');
-            if (ftEl) ftEl.value = s.flashTimes !== undefined ? String(s.flashTimes) : '3';
-            document.getElementById('set-audio-end').checked = s.audioEndEnabled !== false;
-            document.getElementById('set-audio-warning').checked = s.audioWarningEnabled !== false;
-            document.getElementById('set-audio-danger').checked = s.audioDangerEnabled !== false;
-            var pinEl = document.getElementById('set-pin');
-            if (pinEl) {
-                pinEl.value = '';
-                pinEl.placeholder = s.apiPinEnabled ? 'PIN is set (type new to change, leave empty to keep)' : 'No PIN set';
-            }
-            document.getElementById('set-language').value = s.language || 'en';
-            var capFontEl = document.getElementById('set-caption-font');            if (capFontEl) {
-                var capFont = s.captionFont || "'Anton', sans-serif";
-                if (s.fontFamily && capFont === s.fontFamily) {
-                    capFontEl.value = 'same';
+        // s: the settings as the server sends them -> the part the form edits, one value per key
+        function settingsBaselineFrom(s) {
+            var out = {};
+            SETTINGS_FIELDS.forEach(function(field) {
+                var stored = s[field.key];
+                if (!field.part) {
+                    if (!Object.prototype.hasOwnProperty.call(out, field.key)) out[field.key] = stored;
+                    return;
+                }
+                if (!Object.prototype.hasOwnProperty.call(out, field.key)) out[field.key] = {};
+                if (stored !== null && typeof stored === 'object') {
+                    out[field.key][field.part] = typeof stored[field.part] === 'string' ? stored[field.part] : '';
                 } else {
-                    capFontEl.value = fontToDropdown(capFont) === 'custom' ? "'Anton', sans-serif" : capFont;
+                    out[field.key][field.part] = field.fallback;
+                }
+            });
+            return out;
+        }
+
+        // touched: the keys the operator changed; raw: field id -> what the field holds.
+        // -> those keys plus a setting that says "same as X" when X is one of them
+        function touchedSettingKeys(touched, raw) {
+            var keys = touched.slice();
+            SETTINGS_FIELDS.forEach(function(field) {
+                if (!field.sameAs || raw[field.id] !== 'same') return;
+                if (keys.indexOf(field.sameAs) >= 0 && keys.indexOf(field.key) < 0) keys.push(field.key);
+            });
+            return keys;
+        }
+
+        // What the form says. Only the keys in touched are read and checked; every other key keeps the
+        // baseline value as it is, so a value saved by an older version outside today's limits does not
+        // block APPLY and is not sent again.
+        // -> { values: one value per baseline key, errors: [{ id, key, error }] for touched fields that do not parse }
+        function settingsFormValues(baseline, raw, touched) {
+            var values = {};
+            var errors = [];
+            var first = {};
+            var failed = {};
+            var started = {};
+            Object.keys(baseline).forEach(function(key) { values[key] = baseline[key]; });
+            SETTINGS_FIELDS.forEach(function(field) {
+                var key = field.key;
+                if (touched.indexOf(key) < 0 || failed[key]) return;
+                if (field.replaces !== undefined && first[key] !== field.replaces) return;
+                if (field.sameAs && raw[field.id] === 'same') {
+                    values[key] = values[field.sameAs];
+                    return;
+                }
+                // a number field that shows the applied value again is not a change, whatever the limits say
+                if (field.kind === 'number' && typeof raw[field.id] === 'string' && raw[field.id].trim() === String(baseline[key])) {
+                    values[key] = baseline[key];
+                    return;
+                }
+                var parsed = parseSettingsField(field, raw[field.id]);
+                if (!parsed.ok) {
+                    failed[key] = true;
+                    values[key] = baseline[key];
+                    errors.push({ id: field.id, key: key, error: parsed.error });
+                    return;
+                }
+                if (field.part) {
+                    if (!started[key]) {
+                        started[key] = true;
+                        var copy = {};
+                        Object.keys(baseline[key] || {}).forEach(function(part) { copy[part] = baseline[key][part]; });
+                        values[key] = copy;
+                    }
+                    values[key][field.part] = parsed.value;
+                    return;
+                }
+                if (!Object.prototype.hasOwnProperty.call(first, key)) first[key] = parsed.value;
+                values[key] = parsed.value;
+            });
+            return { values: values, errors: errors };
+        }
+
+        // the I18N key of the text of apply-count for n changes
+        function changesLabelKey(n) {
+            if (n === 0) return 'changes_none';
+            return n === 1 ? 'changes_one' : 'changes_many';
+        }
+
+        var settingsBaseline = null;    // the settings of the form as the server last sent them
+        var settingsTouched = {};       // key -> true: the operator changed it and has not applied it
+        var pinChange = null;           // null, or { value }: a new PIN waiting for APPLY ('' removes the PIN)
+        var pinEnabled = false;         // the server has a PIN
+        var settingsApplying = false;   // an APPLY request is on its way
+        var settingsPendingCount = 0;
+        var settingsUpdatesSeen = 0;    // settingsUpdate messages received so far
+
+        function settingsFieldById(id) {
+            for (var i = 0; i < SETTINGS_FIELDS.length; i++) {
+                if (SETTINGS_FIELDS[i].id === id) return SETTINGS_FIELDS[i];
+            }
+            return null;
+        }
+
+        // field id -> what the field holds now
+        function readSettingsRaw() {
+            var raw = {};
+            SETTINGS_FIELDS.forEach(function(field) {
+                var el = document.getElementById(field.id);
+                if (!el) return;
+                if (field.kind === 'checkbox') raw[field.id] = el.checked;
+                else if (field.part) raw[field.id] = el.dataset.code || '';
+                else raw[field.id] = el.value;
+            });
+            return raw;
+        }
+
+        function readSettingsForm() {
+            var raw = readSettingsRaw();
+            return settingsFormValues(settingsBaseline, raw, touchedSettingKeys(Object.keys(settingsTouched), raw));
+        }
+
+        // rows that only show for one option of the select above them
+        function syncSettingsRows() {
+            var customFont = document.getElementById('set-font').value === 'custom';
+            document.getElementById('custom-font-row').classList.toggle('hidden', !customFont);
+            var transparent = document.getElementById('set-bg-mode').value === 'transparent';
+            document.getElementById('bg-color-row').classList.toggle('hidden', transparent);
+        }
+
+        // puts values in the fields; the fields of the keys in keep are left as the operator has them
+        function writeSettingsForm(values, keep) {
+            var firstEl = {};
+            SETTINGS_FIELDS.forEach(function(field) {
+                var el = document.getElementById(field.id);
+                if (!el) return;
+                if (!firstEl[field.key]) firstEl[field.key] = el;
+                if (keep[field.key]) return;
+                var v = values[field.key];
+                var text = v === undefined || v === null ? '' : String(v);
+                if (field.part) {
+                    var code = (v && v[field.part]) || '';
+                    el.dataset.code = code;
+                    if (capturingHotkey !== field.part) el.value = code ? friendlyKey(code) : '';
+                } else if (field.kind === 'checkbox') {
+                    el.checked = v === true;
+                } else if (field.replaces !== undefined) {
+                    el.value = firstEl[field.key].value === field.replaces ? text : '';
+                } else if (field.kind === 'select') {
+                    el.value = field.sameAs && text !== '' && v === values[field.sameAs] ? 'same' : text;
+                    // a value that is not in the list: the "other" option when there is one, else the first option
+                    if (el.selectedIndex < 0 && el.options.length) {
+                        if (field.other) el.value = field.other;
+                        else el.selectedIndex = 0;
+                    }
+                } else if (field.kind === 'color') {
+                    el.value = text || '#000000';
+                } else {
+                    el.value = text;
+                }
+            });
+            syncSettingsRows();
+        }
+
+        function setApplyStatus(text, kind) {
+            var st = document.getElementById('apply-status');
+            if (!st) return;
+            st.textContent = text;
+            st.className = kind ? 'is-' + kind : '';
+        }
+
+        // the change count and the two buttons; they are disabled while there is nothing to apply
+        function renderApplyBar() {
+            var n = settingsPendingCount;
+            var count = document.getElementById('apply-count');
+            if (count) {
+                count.textContent = t(changesLabelKey(n)).replace('{n}', String(n));
+                count.setAttribute('data-count', String(n));
+                count.classList.toggle('has-changes', n > 0);
+            }
+            var idle = n === 0 || settingsApplying;
+            var apply = document.getElementById('btn-apply-settings');
+            if (apply) apply.disabled = idle;
+            var discard = document.getElementById('btn-discard-settings');
+            if (discard) discard.disabled = idle;
+        }
+
+        function markPendingAround(el) {
+            if (!el || !el.closest) return;
+            var group = el.closest('.setting-group');
+            if (group) group.classList.add('has-pending');
+            var section = el.closest('.set-section');
+            if (section) section.classList.add('has-pending');
+        }
+
+        // Works out what is waiting for APPLY and shows it: the count, the buttons and the amber dots.
+        function refreshSettingsPending() {
+            var pending = {};
+            if (settingsBaseline) {
+                var form = readSettingsForm();
+                Object.keys(diffSettings(settingsBaseline, form.values)).forEach(function(key) { pending[key] = true; });
+                form.errors.forEach(function(err) { pending[err.key] = true; });
+                // a field put back to the applied value is not a change any more
+                Object.keys(settingsTouched).forEach(function(key) {
+                    if (!pending[key]) delete settingsTouched[key];
+                });
+            }
+            var marked = document.querySelectorAll('#settings-modal .has-pending');
+            for (var i = 0; i < marked.length; i++) marked[i].classList.remove('has-pending');
+            SETTINGS_FIELDS.forEach(function(field) {
+                if (pending[field.key]) markPendingAround(document.getElementById(field.id));
+            });
+            if (pinChange) markPendingAround(document.getElementById('set-pin'));
+            settingsPendingCount = Object.keys(pending).length + (pinChange ? 1 : 0);
+            renderApplyBar();
+        }
+
+        // el: the field the operator has just changed
+        function markSettingsDirty(el) {
+            var field = el && el.id ? settingsFieldById(el.id) : null;
+            if (!field || !settingsBaseline) return;
+            settingsTouched[field.key] = true;
+            setApplyStatus('', '');
+            refreshSettingsPending();
+        }
+
+        function onFontChange(el) {
+            syncSettingsRows();
+            markSettingsDirty(el);
+        }
+
+        function onBgModeChange(el) {
+            syncSettingsRows();
+            markSettingsDirty(el);
+        }
+
+        function onLanguageChange(el) {
+            markSettingsDirty(el);
+        }
+
+        // --- PIN: typing a new one or REMOVE PIN is a change like the others, sent by APPLY ---
+        function updatePinControls() {
+            var input = document.getElementById('set-pin');
+            var btn = document.getElementById('btn-remove-pin');
+            if (!input || !btn) return;
+            var removing = !!pinChange && pinChange.value === '';
+            input.placeholder = removing ? t('pin_remove_ph') : (pinEnabled ? t('pin_set_ph') : t('pin_ph'));
+            btn.classList.toggle('hidden', !pinEnabled);
+            btn.parentElement.classList.toggle('hidden', !pinEnabled);
+            btn.textContent = removing ? t('pin_keep') : t('pin_remove');
+        }
+
+        function onPinInput() {
+            var value = document.getElementById('set-pin').value;
+            pinChange = value === '' ? null : { value: value };
+            setApplyStatus('', '');
+            updatePinControls();
+            refreshSettingsPending();
+        }
+
+        // REMOVE PIN marks the removal; clicking it again (KEEP PIN) takes the mark away
+        function removePin() {
+            var removing = !!pinChange && pinChange.value === '';
+            pinChange = removing ? null : { value: '' };
+            document.getElementById('set-pin').value = '';
+            setApplyStatus('', '');
+            updatePinControls();
+            refreshSettingsPending();
+        }
+
+        // Takes the settings the server holds (a settingsUpdate, or the answer to APPLY): they become the
+        // baseline. Fields the operator changed and has not applied keep what the operator entered; the
+        // other fields show the server value.
+        function populateSettingsForm(s) {
+            var remote = settingsBaselineFrom(s);
+            var keep = {};
+            var merged;
+            if (settingsBaseline) {
+                var raw = readSettingsRaw();
+                var touched = touchedSettingKeys(Object.keys(settingsTouched), raw);
+                var form = settingsFormValues(settingsBaseline, raw, touched);
+                merged = mergeRemoteSettings(settingsBaseline, form.values, touched, remote);
+                touched.forEach(function(key) { keep[key] = true; });
+            } else {
+                merged = mergeRemoteSettings({}, {}, [], remote);
+            }
+            settingsBaseline = merged.baseline;
+            pinEnabled = s.apiPinEnabled === true;
+            // another station removed the PIN: there is nothing left to remove here
+            if (!pinEnabled && pinChange && pinChange.value === '') pinChange = null;
+            writeSettingsForm(merged.formValues, keep);
+            updatePinControls();
+            refreshSettingsPending();
+        }
+
+        // the name the operator reads next to a field: "Group › Label"
+        function settingsFieldName(el) {
+            var parts = [];
+            var group = el.closest('.setting-group');
+            var title = group ? group.querySelector('.set-group-title') : null;
+            if (title) parts.push(title.textContent.trim());
+            var row = el.closest('.setting-row');
+            var label = row ? row.querySelector('.setting-label') : null;
+            if (label) parts.push(label.textContent.trim());
+            return parts.length ? parts.join(' › ') : el.id;
+        }
+
+        function settingsErrorText(field, error) {
+            if (field.kind !== 'number') return t('err_empty');
+            if (error === 'not_integer') return t('err_integer');
+            if (field.min === undefined || field.max === undefined) return t('err_number');
+            return t('err_range').replace('{min}', String(field.min)).replace('{max}', String(field.max));
+        }
+
+        // opens the section and the group of a field and puts the cursor in it
+        function focusSettingsField(el) {
+            revealSettingsField(el);
+            el.focus();
+            if (el.select && el.tagName === 'INPUT') el.select();
+        }
+
+        function discardSettings() {
+            if (!settingsBaseline || settingsApplying) return;
+            cancelHotkeyCapture();
+            settingsTouched = {};
+            pinChange = null;
+            document.getElementById('set-pin').value = '';
+            writeSettingsForm(settingsBaseline, {});
+            updatePinControls();
+            setApplyStatus('', '');
+            refreshSettingsPending();
+        }
+
+        // the server took the request: its answer is the new baseline
+        function settingsApplied(saved, pinSent, seenAtSend) {
+            if (pinSent) {
+                apiPin = pinSent.value;
+                if (apiPin) localStorage.setItem('stp_pin', apiPin);
+                else localStorage.removeItem('stp_pin');
+                // unless the operator typed something else while the request was on its way
+                if (pinChange === pinSent) {
+                    pinChange = null;
+                    document.getElementById('set-pin').value = '';
                 }
             }
-            document.getElementById('set-auto-presenter').checked = s.autoOpenPresenter === true;
-            document.getElementById('set-webhook').value = s.webhookUrl || '';
-            document.getElementById('set-osc-enabled').checked = s.oscEnabled === true;
-            document.getElementById('set-osc-host').value = s.oscHost || '';
-            document.getElementById('set-osc-port').value = s.oscPort !== undefined ? s.oscPort : 9000;
-            document.getElementById('set-osc-path').value = s.oscPath || '/stp';
-            document.getElementById('set-https').checked = s.httpsEnabled === true;
-            populateHotkeyFields(s.hotkeys);
-            document.getElementById('set-logo-fit').value = s.logoFit || 'contain';
-            document.getElementById('set-timer-x').value = s.timerX !== undefined ? s.timerX : 50;
-            document.getElementById('set-timer-y').value = s.timerY !== undefined ? s.timerY : 46;
-            document.getElementById('set-timer-size').value = s.timerSize !== undefined ? s.timerSize : 22;
-            document.getElementById('set-clock-x').value = s.clockX !== undefined ? s.clockX : 96;
-            document.getElementById('set-clock-y').value = s.clockY !== undefined ? s.clockY : 4;
-            document.getElementById('set-timer2-seconds').checked = s.timer2ShowSeconds !== false;
-            document.getElementById('set-timer2-hours').checked = s.timer2ShowHours !== false;
-            document.getElementById('set-timer2-bg').value = s.timer2BgColor || '#000000';
-            document.getElementById('set-timer2-color-normal').value = s.timer2ColorNormal || '#10b981';
-            document.getElementById('set-timer2-color-warning').value = s.timer2ColorWarning || '#f59e0b';
-            document.getElementById('set-timer2-color-danger').value = s.timer2ColorDanger || '#f97316';
-            document.getElementById('set-timer2-color-expired').value = s.timer2ColorExpired || '#ef4444';
-            document.getElementById('set-timer2-x').value = s.timer2X !== undefined ? s.timer2X : 50;
-            document.getElementById('set-timer2-y').value = s.timer2Y !== undefined ? s.timer2Y : 50;
-            document.getElementById('set-timer2-size').value = s.timer2Size !== undefined ? s.timer2Size : 22;
-            document.getElementById('set-bar-x').value = s.barX !== undefined ? s.barX : 10;
-            document.getElementById('set-bar-y').value = s.barY !== undefined ? s.barY : 88;
-            document.getElementById('set-bar-width').value = s.barWidth !== undefined ? s.barWidth : 80;
-            document.getElementById('set-bar-height').value = s.barHeight !== undefined ? s.barHeight : 14;
-            document.getElementById('set-semaforo-x').value = s.semaforoX !== undefined ? s.semaforoX : 50;
-            document.getElementById('set-semaforo-y').value = s.semaforoY !== undefined ? s.semaforoY : 88;
-            document.getElementById('set-semaforo-size').value = s.semaforoSize !== undefined ? s.semaforoSize : 46;
-        }
-
-        var settingsDirty = false;
-
-        function markSettingsDirty() {
-            settingsDirty = true;
-            var btn = document.getElementById('btn-apply-settings');
-            if (btn) btn.textContent = 'APPLY \u25cf';
-            var st = document.getElementById('apply-status');
-            if (st) { st.textContent = ''; }
-        }
-
-        function applySettings() {
-            settingsDirty = false;
-            var s = {
-                fontFamily: getSelectedFont(),
-                showSeconds: document.getElementById('set-seconds').checked,
-                showHours: document.getElementById('set-hours').checked,
-                colorNormal: document.getElementById('set-color-normal').value,
-                colorWarning: document.getElementById('set-color-warning').value,
-                colorDanger: document.getElementById('set-color-danger').value,
-                colorExpired: document.getElementById('set-color-expired').value,
-                bgColor: document.getElementById('set-bg-color').value,
-                bgMode: document.getElementById('set-bg-mode').value,
-                warningThreshold: parseInt(document.getElementById('set-warning-thr').value) || 120,
-                dangerThreshold: parseInt(document.getElementById('set-danger-thr').value) || 30,
-                stopAtZero: document.getElementById('set-start-zero').checked,
-                flashTimes: document.getElementById('set-flash-times').value,
-                audioEndEnabled: document.getElementById('set-audio-end').checked,
-                audioWarningEnabled: document.getElementById('set-audio-warning').checked,
-                audioDangerEnabled: document.getElementById('set-audio-danger').checked,
-                logoFit: document.getElementById('set-logo-fit').value,
-                timerX: parseInt(document.getElementById('set-timer-x').value) || 50,
-                timerY: parseInt(document.getElementById('set-timer-y').value) || 46,
-                timerSize: parseInt(document.getElementById('set-timer-size').value) || 22,
-                clockX: parseInt(document.getElementById('set-clock-x').value) || 96,
-                clockY: parseInt(document.getElementById('set-clock-y').value) || 4,
-                timer2ShowSeconds: document.getElementById('set-timer2-seconds').checked,
-                timer2ShowHours: document.getElementById('set-timer2-hours').checked,
-                timer2BgColor: document.getElementById('set-timer2-bg').value,
-                timer2ColorNormal: document.getElementById('set-timer2-color-normal').value,
-                timer2ColorWarning: document.getElementById('set-timer2-color-warning').value,
-                timer2ColorDanger: document.getElementById('set-timer2-color-danger').value,
-                timer2ColorExpired: document.getElementById('set-timer2-color-expired').value,
-                timer2X: parseInt(document.getElementById('set-timer2-x').value) || 50,
-                timer2Y: parseInt(document.getElementById('set-timer2-y').value) || 50,
-                timer2Size: parseInt(document.getElementById('set-timer2-size').value) || 22,
-                barX: parseInt(document.getElementById('set-bar-x').value) || 10,
-                barY: parseInt(document.getElementById('set-bar-y').value) || 88,
-                barWidth: parseInt(document.getElementById('set-bar-width').value) || 80,
-                barHeight: parseInt(document.getElementById('set-bar-height').value) || 14,
-                semaforoX: parseInt(document.getElementById('set-semaforo-x').value) || 50,
-                semaforoY: parseInt(document.getElementById('set-semaforo-y').value) || 88,
-                semaforoSize: parseInt(document.getElementById('set-semaforo-size').value) || 46,
-                language: document.getElementById('set-language').value,
-                autoOpenPresenter: document.getElementById('set-auto-presenter').checked,
-                presenterDisplayId: (function() {
-                    var sel = document.getElementById('set-presenter-display');
-                    return sel && sel.value ? Number(sel.value) : null;
-                })(),
-                captionFont: (function() {
-                    var v = document.getElementById('set-caption-font').value;
-                    if (v === 'same') return getSelectedFont();
-                    return v;
-                })(),
-                webhookUrl: document.getElementById('set-webhook').value.trim(),
-                oscEnabled: document.getElementById('set-osc-enabled').checked,
-                oscHost: document.getElementById('set-osc-host').value.trim(),
-                oscPort: parseInt(document.getElementById('set-osc-port').value) || 9000,
-                oscPath: document.getElementById('set-osc-path').value.trim() || '/stp',
-                httpsEnabled: document.getElementById('set-https').checked
-            };
-            var pinInput = document.getElementById('set-pin');
-            if (pinInput && pinInput.value !== '') {
-                s.apiPin = pinInput.value;
+            // a settingsUpdate that arrived after the request left is at least as new as this answer
+            if (settingsUpdatesSeen === seenAtSend) {
+                currentSettings = saved;
+                populateSettingsForm(saved);
+                applyLanguage();
+            } else {
+                updatePinControls();
             }
-            currentSettings = s;
+            setApplyStatus(t('applied'), 'ok');
+        }
+
+        // the server refused (400 invalid_settings): everything stays pending and the reasons are shown
+        function settingsRejected(body) {
+            var details = body && body.details && body.details.length ? body.details : [];
+            setApplyStatus(t('apply_rejected').replace('{details}', details.join('; ')), 'error');
+            for (var i = 0; i < details.length; i++) {
+                var m = /^invalid value for (\w+):/.exec(details[i]);
+                if (!m) continue;
+                for (var j = 0; j < SETTINGS_FIELDS.length; j++) {
+                    var el = SETTINGS_FIELDS[j].key === m[1] ? document.getElementById(SETTINGS_FIELDS[j].id) : null;
+                    if (el) { focusSettingsField(el); return; }
+                }
+            }
+        }
+
+        // APPLY: sends the settings that differ from the applied ones, and the PIN change if there is one.
+        // An invalid field stops it before anything is sent.
+        function applySettings() {
+            if (settingsApplying || !settingsBaseline) return;
+            var form = readSettingsForm();
+            if (form.errors.length) {
+                var bad = form.errors[0];
+                var badEl = document.getElementById(bad.id);
+                setApplyStatus(t('apply_invalid')
+                    .replace('{field}', settingsFieldName(badEl))
+                    .replace('{reason}', settingsErrorText(settingsFieldById(bad.id), bad.error)), 'error');
+                focusSettingsField(badEl);
+                return;
+            }
+            var patch = diffSettings(settingsBaseline, form.values);
+            var pinSent = pinChange;
+            if (pinSent) patch.apiPin = pinSent.value;
+            if (!Object.keys(patch).length) return;
+            var seenAtSend = settingsUpdatesSeen;
+            settingsApplying = true;
+            setApplyStatus('', '');
+            renderApplyBar();
             fetchApi('/api/settings' + pinQuery(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(s)
+                body: JSON.stringify(patch)
             }).then(function(r) {
                 if (r.ok) {
-                    var btn = document.getElementById('btn-apply-settings');
-                    if (btn) btn.textContent = 'APPLY';
-                    var st = document.getElementById('apply-status');
-                    if (st) {
-                        st.textContent = 'APPLIED \u2713';
-                        st.style.color = 'var(--green)';
-                    }
+                    return r.json().then(function(saved) { settingsApplied(saved, pinSent, seenAtSend); });
                 }
-                if (r.ok && pinInput && pinInput.value !== '') {
-                    apiPin = pinInput.value;
-                    localStorage.setItem('stp_pin', pinInput.value);
-                    pinInput.value = '';
-                    pinInput.placeholder = 'PIN is set';
+                if (r.status === 400) {
+                    return r.json().then(settingsRejected);
                 }
+                setApplyStatus(t('apply_failed').replace('{status}', 'HTTP ' + r.status), 'error');
+            }, function() {
+                setApplyStatus(t('apply_offline'), 'error');
+            }).catch(function() {
+                setApplyStatus(t('apply_failed').replace('{status}', '?'), 'error');
+            }).then(function() {
+                settingsApplying = false;
+                refreshSettingsPending();
             });
         }
+
+        // typing in a field counts as a change at once, before the field loses the focus
+        document.getElementById('settings-modal').addEventListener('input', function(e) {
+            markSettingsDirty(e.target);
+        });
 
         function uploadAudio(type, input) {
             var file = input.files[0];
@@ -3405,8 +3808,9 @@
         }
 
         socket.on('settingsUpdate', function(s) {
+            settingsUpdatesSeen++;
             currentSettings = s;
-            if (!settingsDirty) populateSettingsForm(s);
+            populateSettingsForm(s);
             renderCustomPresets(s.customPresets);
             renderDefaultPresets(s.defaultPresets);
             updateIndicatorButtons(s.statusIndicator);
@@ -3415,7 +3819,6 @@
             populateSyncSettings(s);
             renderVisualPresets();
             renderAgenda(s.agenda, s.agendaAutoNext);
-            populateHotkeyFields(s.hotkeys);
             applyLanguage();
         });
 
@@ -3547,19 +3950,26 @@
             return code;
         }
 
-        function populateHotkeyFields(hotkeys) {
-            var hk = hotkeys || {};
-            if (document.getElementById('hotkey-toggle'))
-                document.getElementById('hotkey-toggle').value = hk.toggle ? friendlyKey(hk.toggle) : '';
-            if (document.getElementById('hotkey-reset'))
-                document.getElementById('hotkey-reset').value = hk.reset ? friendlyKey(hk.reset) : '';
-            if (document.getElementById('hotkey-message'))
-                document.getElementById('hotkey-message').value = hk.message ? friendlyKey(hk.message) : '';
+        // the key of a shortcut field is kept in data-code; the field shows its friendly name
+        function showHotkeyField(slot) {
+            var el = document.getElementById('hotkey-' + slot);
+            if (!el) return;
+            var code = el.dataset.code || '';
+            el.value = code ? friendlyKey(code) : '';
+            el.style.borderColor = '';
+        }
+
+        function cancelHotkeyCapture() {
+            if (!capturingHotkey) return;
+            var slot = capturingHotkey;
+            capturingHotkey = null;
+            showHotkeyField(slot);
         }
 
         function setHotkey(slot) {
             var input = document.getElementById('hotkey-' + slot);
             if (!input) return;
+            cancelHotkeyCapture();
             capturingHotkey = slot;
             input.value = 'Press a key...';
             input.style.borderColor = 'var(--accent)';
@@ -3569,33 +3979,12 @@
             if (capturingHotkey) {
                 e.preventDefault();
                 e.stopPropagation();
-                if (e.key === 'Escape') {
-                    capturingHotkey = null;
-                    var input = document.getElementById('hotkey-' + capturingHotkey);
-                    populateHotkeyFields(currentSettings.hotkeys);
-                    var el2 = document.getElementById('hotkey-toggle');
-                    if (el2) el2.style.borderColor = '';
-                    var el3 = document.getElementById('hotkey-reset');
-                    if (el3) el3.style.borderColor = '';
-                    var el4 = document.getElementById('hotkey-message');
-                    if (el4) el4.style.borderColor = '';
-                    return;
-                }
-                var code = e.code;
-                var hotkeys = Object.assign({}, currentSettings.hotkeys || { toggle: 'Space', reset: 'KeyR', message: 'KeyM' });
-                hotkeys[capturingHotkey] = code;
-                currentSettings.hotkeys = hotkeys;
+                // the new key waits for APPLY like any other setting; Esc leaves the field as it was
                 var inputEl = document.getElementById('hotkey-' + capturingHotkey);
-                if (inputEl) {
-                    inputEl.value = friendlyKey(code);
-                    inputEl.style.borderColor = '';
-                }
-                capturingHotkey = null;
-                fetch('/api/settings', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ hotkeys: hotkeys })
-                });
+                var captured = e.key !== 'Escape' && !!inputEl;
+                if (captured) inputEl.dataset.code = e.code;
+                cancelHotkeyCapture();
+                if (captured) markSettingsDirty(inputEl);
                 return;
             }
 
@@ -3623,14 +4012,7 @@
                 var el = document.getElementById(id);
                 return el && el.contains(e.target);
             });
-            if (!clicked) {
-                capturingHotkey = null;
-                populateHotkeyFields(currentSettings.hotkeys);
-                inputs.forEach(function(id) {
-                    var el = document.getElementById(id);
-                    if (el) el.style.borderColor = '';
-                });
-            }
+            if (!clicked) cancelHotkeyCapture();
         });
 
         ['toggle', 'reset', 'message'].forEach(function(slot) {
