@@ -46,12 +46,12 @@ Second presenter window that follows the remaining time of a cue running in Reso
 ![External Sync Presenter](assets/screenshot_sync_presenter.png)
 
 ### Second Timer Display
-Independent second timer running on its own display output (countdown / count-up / time of day).
+Independent second timer running on its own display output (countdown / count-up / time of day / logo), with its own colors, bar, semaforo, clock, message and logo.
 
 ![Second Timer Presenter](assets/screenshot_timer2_presenter.png)
 
-### Web Timer (phone/tablet)
-Lightweight remote page at `/remote.html` with START/PAUSE, RESET, +1m/-1m and message toggle.
+### Web Timer / remote page (phone/tablet)
+The WEB TIMER button of each timer opens its output page in the browser (`/presenter.html`, `?view=timer2`, `?view=sync`); its menu copies the link for another device. The lightweight remote page at `/remote.html` has START/PAUSE, RESET, +1m/-1m and message toggle.
 
 ![Web Timer](assets/screenshot_remote.png)
 
@@ -67,17 +67,17 @@ Stream Deck presets via Bitfocus Companion (HH:MM:SS display, START/PAUSE, agend
 | Feature | Description |
 |---|---|
 | **Countdown / Count-Up** | Timer with HH:MM:SS or MM:SS display |
-| **Second Timer** | Independent second timer (countdown / count-up / time of day) running simultaneously on its own display output or window, with its own colors, background, position and size |
+| **Second Timer** | Independent second timer (countdown / count-up / time of day / logo) running simultaneously on its own display output or window, with its own name, colors, background, position, size, loading bar, semaforo, clock, messages and logo; every timer has an on/off switch (a running timer cannot be switched off) |
 | **Time of Day** | Live clock display (HH:MM:SS) |
-| **Idle / Logo** | Custom logo display on external screen |
-| **External Display** | Fullscreen presenter window on secondary monitor/projector (primary display never used) |
-| **Fallback Window** | If no external monitor, opens resizable window |
+| **Idle / Logo** | One logo per timer (Main and Second), shown in each timer's Logo mode |
+| **Outputs** | Every timer strip has an Output row: **Display** (fullscreen on an external monitor/projector, primary display never used), **Window** (resizable window, for when there is no external monitor) and **Web Timer** (the timer's page in the browser, link copyable) |
+| **Live Monitor** | Preview of the Main or the Second Timer (selector on the card) |
 | **Resizable Columns** | Drag the subtle dividers to resize the three interface columns (persisted between sessions) |
 | **Settings Column** | Always-open settings column with accordion groups and an APPLY button (changes take effect on apply) |
 | **Graphite Skin** | Clean professional dark graphite theme (built-in, no picker) |
 | **Show Clock** | Clock overlay on the presenter with configurable position (X/Y %) |
-| **Messaging** | Custom messages with instant trigger to presenter |
-| **Quick Messages** | Bank of up to 5 editable messages (add, edit, delete, instant live) |
+| **Messaging** | Custom messages with instant trigger to the presenter; each message goes to the Main Timer, the Second Timer or both |
+| **Quick Messages** | Bank of up to 5 editable messages, each saved with its destination (add, edit, delete, instant live) |
 | **Audio Cues** | Upload custom sounds for timer end and warning thresholds |
 | **Preset Badges** | Auto-formatted time badges ("01 Min", "10 Min", "02 H", "45 Seg") |
 | **Stop at Zero** | Auto-pause countdown at 00:00 (configurable) |
@@ -88,11 +88,11 @@ Stream Deck presets via Bitfocus Companion (HH:MM:SS display, START/PAUSE, agend
 | **Agenda / Rundown** | Session list with per-session countdown, auto-advance and visual timeline |
 | **Session Log** | Records all timer events; CSV export for reporting |
 | **Event Profiles** | Export/import full event setup (settings, messages, presets, agenda, logo) |
-| **Access PIN** | Optional PIN to protect remote control (displays stay open) |
+| **Access PIN** | Optional PIN: when set, every API command asks for it; only the read-only routes (state, displays, logos) stay open |
 | **OBS Integration** | Browser source with transparent overlay mode (see `docs/OBS.md`) |
 | **OSC Output** | Send timer events to lighting consoles (GrandMA, ETC, ...) |
 | **Webhooks** | HTTP callbacks on timer events (vMix, automation, ...) |
-| **Web Timer** | Lightweight resizable window at `/remote.html` for phone/tablet control |
+| **Web Timer** | Each timer's page in the browser (`/presenter.html`, `?view=timer2`, `?view=sync`), and `/remote.html` for phone/tablet control |
 | **Multi-language** | English / Português |
 | **Undo** | Ctrl+Z reverts the last action |
 | **Keyboard Shortcuts** | Space = GO/PAUSE, R = RESET, M = message toggle (configurable) |
@@ -117,6 +117,7 @@ Smart-Timer-Pro/
 ├── main.js                  # Electron main process (window management, tray, updates)
 ├── preload.js               # IPC bridge for renderer
 ├── server.js                # Express + Socket.IO backend (port 3000)
+├── lib/                     # settings-schema.js (validation of every setting), outputs.js (Display / Window outputs)
 ├── package.json             # Dependencies & electron-builder config
 ├── .gitignore
 ├── assets/
@@ -137,13 +138,16 @@ Smart-Timer-Pro/
 └── public/
     ├── index.html           # Moderator control panel
     ├── presenter.html       # Fullscreen presenter view (?view=sync / ?view=timer2)
-    ├── remote.html          # Web Timer (mobile remote control)
+    ├── remote.html          # Mobile remote control
+    ├── js/timer-view.js     # One normalized view per timer, shared by the output and the Live Monitor
     ├── favicon-16.png / favicon-32.png
     └── images/
         └── logo.png         # In-app header logo (white)
 ```
 
 ## API Endpoints
+
+Full reference: `docs/API.md`. With an Access PIN set, every endpoint needs `?pin=...` except the read-only ones listed there.
 
 ### Timer Control
 | Method | Endpoint | Description |
@@ -154,17 +158,22 @@ Smart-Timer-Pro/
 | GET | `/api/reset?sec=N` | Reset to N seconds |
 | GET | `/api/add?sec=N` | Add/subtract N seconds |
 | GET | `/api/mode?set=countdown\|countup\|timeofday\|logo\|agenda` | Change display mode |
+| GET | `/api/undo` | Undo the last change |
+| GET | `/api/network` | Port and IPv4 addresses of this computer (Web Timer link) |
 
 ### Messaging
+`target=main|timer2|both` chooses the timer (default `main`; `trigger` defaults to the destination saved with the message).
+
 | Method | Endpoint | Description |
 |---|---|---|
-| GET | `/api/message/set?text=...` | Set message text |
-| GET | `/api/message/toggle` | Show/hide message |
-| GET | `/api/message/trigger?index=N` | Trigger quick message (0-4) |
-| GET | `/api/message/hide` | Hide message |
-| GET | `/api/messages` | List quick messages |
-| GET | `/api/messages/add?text=...` | Add quick message (max 5) |
-| GET | `/api/messages/edit?index=N&text=...` | Edit quick message |
+| GET | `/api/message/set?text=...&target=...` | Set message text |
+| GET | `/api/message/toggle?target=...` | Show/hide message |
+| GET | `/api/message/trigger?index=N&target=...` | Trigger quick message (0-4) |
+| GET | `/api/message/hide?target=...` | Hide message |
+| GET | `/api/messages` | List quick messages (strings) |
+| GET | `/api/messages/full` | List quick messages with their destination (`[{text, target}]`) |
+| GET | `/api/messages/add?text=...&target=...` | Add quick message (max 5) |
+| GET | `/api/messages/edit?index=N&text=...&target=...` | Edit quick message (text and/or target) |
 | GET | `/api/messages/remove?index=N` | Remove quick message |
 
 ### Settings & Audio
@@ -177,10 +186,13 @@ Smart-Timer-Pro/
 | GET | `/api/audio` | Get audio data |
 
 ### Logo
+One logo per timer: `timer=main|timer2` (default `main`).
+
 | Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/system/logo/upload` | Upload logo (base64 JSON) |
-| GET | `/api/system/logo/clear` | Clear logo |
+| POST | `/api/system/logo/upload?timer=...` | Upload logo (`{"image":"data:image/png;base64,..."}`) |
+| GET | `/api/system/logo/clear?timer=...` | Clear logo |
+| GET | `/api/logo/main` / `/api/logo/timer2` | The logo as an image (404 when there is none; open even with a PIN) |
 
 ### Companion (Stream Deck)
 | Method | Endpoint | Description |
@@ -192,6 +204,7 @@ Smart-Timer-Pro/
 |---|---|---|
 | GET | `/api/sync/state` | Sync timer state + provider config |
 | GET | `/api/sync/test` | Live connection test to the configured provider (diagnostics) |
+| POST | `/api/sync/test` | Same test with `sync*` values that are not applied yet (JSON body) |
 | GET | `/api/sync/start` | Start the local countdown of the sync timer |
 | GET | `/api/sync/pause` | Pause the sync timer |
 | GET | `/api/sync/reset` | Reset the sync timer |
@@ -207,7 +220,7 @@ Smart-Timer-Pro/
 | GET | `/api/timer2/pause` | Pause the second timer |
 | GET | `/api/timer2/reset?sec=N` | Reset the second timer (default: last set time) |
 | GET | `/api/timer2/add?sec=N` | Add/subtract N seconds |
-| GET | `/api/timer2/mode?set=countdown\|countup\|timeofday` | Change second timer mode |
+| GET | `/api/timer2/mode?set=countdown\|countup\|timeofday\|logo` | Change second timer mode |
 
 ## Socket.IO Events
 
@@ -216,14 +229,15 @@ Smart-Timer-Pro/
 |---|---|---|
 | `stateUpdate` | Full state object | Timer state changes (every second) |
 | `messagesUpdate` | String array | Quick messages list changed |
+| `messagesFull` | `[{text, target}]` | The same list with each message's destination |
 | `settingsUpdate` | Settings object | Settings changed |
-| `audioUpdate` | `{audioEnd, audioWarning}` | Audio files updated |
+| `audioUpdate` | `{audioEnd, audioWarning, audioDanger}` | Audio files updated |
 | `audioTrigger` | `{type: "end"\|"warning"\|"danger"}` | Trigger audio playback |
 
 ### Client → Server
 | Event | Description |
 |---|---|
-| `connection` | Auto-receives current state, messages, settings, audio |
+| `connection` | Auto-receives current state, messages (`messagesUpdate`, `messagesFull`), settings, audio |
 
 ## Settings Schema
 
