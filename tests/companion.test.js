@@ -436,3 +436,137 @@ test('an action callback sends the paths in order', async () => {
     await actions.reset.callback({ options: { sec: 90, timer: 'timer2' } });
     assert.deepStrictEqual(sent, ['start', 'timer2/start', 'timer2/reset?sec=90']);
 });
+
+// --- feedbacks and the upgrade script (Task 5) ---
+
+const feedbacksFor = (status) => lib('feedbacks').buildFeedbacks({ getStatus: () => status });
+const fb = (status, id, options = {}) => feedbacksFor(status)[id].callback({ options });
+const withTimers = (main = {}, timer2 = {}) => statusWith({ ...main, timer2 });
+
+test('timer_running is true only while a normal timer runs', () => {
+    const s = withTimers({ running: true, alertLevel: 'normal' }, { running: true, alertLevel: 'warning' });
+    assert.strictEqual(fb(s, 'timer_running', { timer: 'main' }), true);
+    assert.strictEqual(fb(s, 'timer_running', { timer: 'timer2' }), false);
+    const idle = withTimers({ running: false }, { running: false });
+    assert.strictEqual(fb(idle, 'timer_running', { timer: 'main' }), false);
+});
+
+test('warning, danger and expired feedbacks follow the alert level', () => {
+    for (const level of ['warning', 'danger', 'expired']) {
+        const s = withTimers({ running: true, alertLevel: 'normal' }, { running: true, alertLevel: level });
+        for (const other of ['warning', 'danger', 'expired']) {
+            assert.strictEqual(fb(s, 'timer_' + other, { timer: 'timer2' }), other === level, `${level} vs timer_${other}`);
+            assert.strictEqual(fb(s, 'timer_' + other, { timer: 'main' }), false);
+        }
+    }
+});
+
+test('timer_disabled is true for a switched-off or missing timer', () => {
+    const missing = statusWith({ timer2: null });
+    assert.strictEqual(fb(missing, 'timer_disabled', { timer: 'timer2' }), true);
+    assert.strictEqual(fb(missing, 'timer_disabled', { timer: 'main' }), false);
+    const off = withTimers({}, { enabled: false });
+    assert.strictEqual(fb(off, 'timer_disabled', { timer: 'timer2' }), true);
+});
+
+test('message_live without a slot is true when the timer shows a message', () => {
+    const s = withTimers({}, { showMessage: false });
+    // V410 main shows a message, the second timer does not
+    assert.strictEqual(fb(s, 'message_live', { timer: 'main', slot: 0 }), true);
+    assert.strictEqual(fb(s, 'message_live', { timer: 'timer2', slot: 0 }), false);
+    assert.strictEqual(fb(s, 'message_live', { timer: 'both', slot: 0 }), false);
+});
+
+test('message_live with a slot matches the text of that quick message', () => {
+    const s = withTimers({}, {});
+    // main shows "Hello A"; quick message 1 is "Wrap Up Now"
+    assert.strictEqual(fb(s, 'message_live', { timer: 'main', slot: 1 }), false);
+    const live = statusWith({ main: { ...V410_PAYLOAD.main, message: 'Q&A Starting', showMessage: true }, timer2: {} });
+    assert.strictEqual(fb(live, 'message_live', { timer: 'main', slot: 2 }), true);
+    assert.strictEqual(fb(live, 'message_live', { timer: 'main', slot: 1 }), false);
+    assert.strictEqual(fb(live, 'message_live', { timer: 'main', slot: 5 }), false);
+});
+
+test('message_live on both needs both timers', () => {
+    const both = statusWith({ main: { ...V410_PAYLOAD.main, message: 'Q&A Starting', showMessage: true }, timer2: { message: 'Q&A Starting', showMessage: true } });
+    assert.strictEqual(fb(both, 'message_live', { timer: 'both', slot: 2 }), true);
+    assert.strictEqual(fb(both, 'message_live', { timer: 'both', slot: 0 }), true);
+    const one = statusWith({ main: { ...V410_PAYLOAD.main, message: 'Q&A Starting', showMessage: true }, timer2: { message: 'Q&A Starting', showMessage: false } });
+    assert.strictEqual(fb(one, 'message_live', { timer: 'both', slot: 2 }), false);
+});
+
+test('the v4.0.0 feedbacks keep their meaning', () => {
+    const s = withTimers({}, {});
+    assert.strictEqual(fb(s, 'msg_state', {}), true);
+    assert.strictEqual(fb(s, 'msg_state', { timer: 'timer2' }), false);
+    assert.strictEqual(fb(s, 'sync_follow_state', {}), true);
+    assert.strictEqual(fb(s, 'sync_connected_state', {}), false); // connected: nothing to flag
+    const lost = statusWith({ syncConnected: false, timer2: {} });
+    assert.strictEqual(fb(lost, 'sync_connected_state', {}), true);
+});
+
+test('the legacy timer_state colours the timer and declares what it changes', () => {
+    const feedbacks = (s) => feedbacksFor(s).timer_state;
+    assert.deepStrictEqual(feedbacks(statusWith()).affectedProperties, ['bgcolor', 'color']);
+    const running = statusWith({ running: true, raw_seconds: 600, alertLevel: 'normal', timer2: {} });
+    assert.strictEqual(feedbacks(running).callback({ options: { timer: 'main' } }).bgcolor, 0x10b981);
+    const near = statusWith({ running: true, raw_seconds: 100, timer2: {} });
+    assert.strictEqual(feedbacks(near).callback({ options: { timer: 'main' } }).bgcolor, 0xf59e0b);
+    const done = statusWith({ running: true, raw_seconds: 0, timer2: {} });
+    assert.strictEqual(feedbacks(done).callback({ options: { timer: 'main' } }).bgcolor, 0xef4444);
+    const paused = statusWith({ running: false, raw_seconds: 100, timer2: {} });
+    assert.deepStrictEqual(feedbacks(paused).callback({ options: { timer: 'main' } }), {});
+});
+
+test('every timer feedback offers the timer option with Main as default', () => {
+    const f = feedbacksFor(statusWith());
+    for (const id of ['timer_running', 'timer_warning', 'timer_danger', 'timer_expired', 'timer_disabled', 'timer_state', 'msg_state']) {
+        const opt = f[id].options.find((o) => o.id === 'timer');
+        assert.ok(opt, id + ' has no timer option');
+        assert.strictEqual(opt.default, 'main');
+    }
+    assert.deepStrictEqual(f.message_live.options.find((o) => o.id === 'timer').choices.map((c) => c.id), ['main', 'timer2', 'both']);
+});
+
+const migration = (actionId, options) => ({ id: 'a1', controlId: 'c1', actionId, options });
+const runUpgrade = (actions, feedbacks = []) => lib('upgrades').UpgradeScripts[0]({ currentConfig: {} }, { config: null, secrets: null, actions, feedbacks });
+
+test('the upgrade script gives old actions the Main Timer', () => {
+    const r = runUpgrade([migration('start', {}), migration('reset', { sec: { isExpression: false, value: 300 } })]);
+    assert.deepStrictEqual(r.updatedActions[0].options.timer, { isExpression: false, value: 'main' });
+    assert.deepStrictEqual(r.updatedActions[1].options.timer, { isExpression: false, value: 'main' });
+    assert.deepStrictEqual(r.updatedActions[1].options.sec, { isExpression: false, value: 300 });
+    assert.strictEqual(r.updatedConfig, null);
+});
+
+test('the upgrade script keeps a v4.0.0 Hide Message clearing every timer', () => {
+    const r = runUpgrade([migration('hide_msg', {})]);
+    assert.deepStrictEqual(r.updatedActions[0].options.timer, { isExpression: false, value: 'both' });
+});
+
+test('the upgrade script gives old trigger_msg actions the saved destination', () => {
+    const r = runUpgrade([migration('trigger_msg', { slot: { isExpression: false, value: 2 } })]);
+    assert.deepStrictEqual(r.updatedActions[0].options.destination, { isExpression: false, value: 'saved' });
+    assert.strictEqual(r.updatedActions[0].options.timer, undefined);
+});
+
+test('the upgrade script gives old feedbacks the Main Timer', () => {
+    const r = runUpgrade([], [{ id: 'f1', controlId: 'c1', feedbackId: 'timer_state', options: {} }, { id: 'f2', controlId: 'c1', feedbackId: 'msg_state', options: {} }, { id: 'f3', controlId: 'c1', feedbackId: 'sync_follow_state', options: {} }]);
+    assert.deepStrictEqual(r.updatedFeedbacks[0].options.timer, { isExpression: false, value: 'main' });
+    assert.deepStrictEqual(r.updatedFeedbacks[1].options.timer, { isExpression: false, value: 'main' });
+    assert.strictEqual(r.updatedFeedbacks[2].options.timer, undefined);
+});
+
+test('the upgrade script leaves other actions and already-upgraded ones alone', () => {
+    const done = migration('start', { timer: { isExpression: false, value: 'timer2' } });
+    const other = migration('sync_start', {});
+    const r = runUpgrade([done, other]);
+    assert.deepStrictEqual(r.updatedActions[0].options.timer, { isExpression: false, value: 'timer2' });
+    assert.deepStrictEqual(r.updatedActions[1].options, {});
+});
+
+test('the upgrade script handles empty lists', () => {
+    const r = runUpgrade([], []);
+    assert.deepStrictEqual(r.updatedActions, []);
+    assert.deepStrictEqual(r.updatedFeedbacks, []);
+});
