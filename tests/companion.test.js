@@ -794,6 +794,26 @@ test('LAYOUT holds the numbers to tune after looking at the real buttons', () =>
     }
 });
 
+test('the icon and the text stay inside the border, so they never overlap it on a 72x72 button', () => {
+    const { LAYOUT } = lib('presets');
+    const edge = (LAYOUT.borderWidth / 72) * 100; // the border, as a percentage of a 72 px button
+    for (const key of ['icon', 'label', 'display']) {
+        const b = LAYOUT[key];
+        assert.ok(b.x >= edge && b.x + b.width <= 100 - edge, `${key} is inside the border horizontally (${b.x}..${b.x + b.width}, border ${edge.toFixed(1)}%)`);
+        assert.ok(b.y >= edge && b.y + b.height <= 100 - edge, `${key} is inside the border vertically (${b.y}..${b.y + b.height}, border ${edge.toFixed(1)}%)`);
+    }
+    // the icon sits above the label, not on top of it
+    assert.ok(LAYOUT.icon.y + LAYOUT.icon.height <= LAYOUT.label.y, 'the icon ends where the label starts');
+    // and every preset really uses those boxes
+    const { presets } = presetBundle();
+    const boxes = new Set(['icon', 'label', 'display'].map((k) => JSON.stringify([LAYOUT[k].x, LAYOUT[k].y, LAYOUT[k].width, LAYOUT[k].height])));
+    for (const [id, preset] of Object.entries(presets)) {
+        preset.elements.filter((e) => e.id !== 'frame').forEach((e) => {
+            assert.ok(boxes.has(JSON.stringify([e.x, e.y, e.width, e.height])), `${id}.${e.id} uses a LAYOUT box`);
+        });
+    }
+});
+
 // --- the module entry, the version and the docs (Task 7) ---
 
 const MAIN_SRC = () => fs.readFileSync(path.join(MODULE_DIR, 'main.mjs'), 'utf8').replace(/\r\n/g, '\n');

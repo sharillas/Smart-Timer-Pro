@@ -9,9 +9,10 @@ const { COLORS } = require('./colors');
 const LAYOUT = {
     cornerRadius: 10,
     borderWidth: 6,
-    icon: { x: 25, y: 7, width: 50, height: 44 },
-    label: { x: 3, y: 52, width: 94, height: 44 },
-    display: { x: 3, y: 12, width: 94, height: 76 },
+    // all three boxes stay inside the border (6 px of 72 is 8.3%), so nothing is drawn over it
+    icon: { x: 28, y: 10, width: 44, height: 38 },
+    label: { x: 10, y: 50, width: 80, height: 40 },
+    display: { x: 10, y: 12, width: 80, height: 76 },
     font: { label: 14, small: 11, display: 26 },
 };
 
