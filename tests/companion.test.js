@@ -290,3 +290,149 @@ test('client returns the data of a good status poll and flags other HTTP errors'
     const bad = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: '' }), fetchImpl: fakeFetch(() => ({ ok: false, status: 500 })) });
     assert.deepStrictEqual(await bad.getStatus(), { ok: false, reason: 'http', status: 500 });
 });
+
+// --- commands and actions (Task 4) ---
+
+const statusWith = (over = {}) => {
+    const { normalizeStatus } = lib('status');
+    const t2 = { ...V410_PAYLOAD.timer2, ...(over.timer2 || {}) };
+    return normalizeStatus({
+        ...V410_PAYLOAD,
+        running: false,
+        ...over,
+        timer2: over.timer2 === null ? undefined : t2,
+    });
+};
+const cmds = (actionId, options, status) => lib('commands').commandsFor(actionId, options, status || statusWith({ timer2: { running: false } }));
+
+test('commandsFor routes every timer-aware action to the right endpoints', () => {
+    const table = [
+        ['start', {}, ['start'], ['timer2/start'], ['start', 'timer2/start']],
+        ['pause', {}, ['pause'], ['timer2/pause'], ['pause', 'timer2/pause']],
+        ['reset', { sec: 600 }, ['reset?sec=600'], ['timer2/reset?sec=600'], ['reset?sec=600', 'timer2/reset?sec=600']],
+        ['reset_last', {}, ['reset'], ['timer2/reset'], ['reset', 'timer2/reset']],
+        ['add', { sec: -60 }, ['add?sec=-60'], ['timer2/add?sec=-60'], ['add?sec=-60', 'timer2/add?sec=-60']],
+        ['set_mode', { mode: 'logo' }, ['mode?set=logo'], ['timer2/mode?set=logo'], ['mode?set=logo', 'timer2/mode?set=logo']],
+        ['toggle_msg', {}, ['message/toggle'], ['message/toggle?target=timer2'], ['message/toggle?target=both']],
+        ['hide_msg', {}, ['message/hide?target=main'], ['message/hide?target=timer2'], ['message/hide?target=both']],
+    ];
+    for (const [id, opts, main, t2, both] of table) {
+        assert.deepStrictEqual(cmds(id, { ...opts, timer: 'main' }), main, id + ' main');
+        assert.deepStrictEqual(cmds(id, { ...opts, timer: 'timer2' }), t2, id + ' timer2');
+        assert.deepStrictEqual(cmds(id, { ...opts, timer: 'both' }), both, id + ' both');
+    }
+});
+
+test('an action without a timer option acts on the Main Timer', () => {
+    assert.deepStrictEqual(cmds('start', {}), ['start']);
+    assert.deepStrictEqual(cmds('reset', { sec: 60 }), ['reset?sec=60']);
+});
+
+test('toggle_playback on both with one timer running pauses both', () => {
+    const s = statusWith({ running: false, timer2: { running: true } });
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'both' }, s), ['pause', 'timer2/pause']);
+    const s2 = statusWith({ running: true, timer2: { running: false } });
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'both' }, s2), ['pause', 'timer2/pause']);
+});
+
+test('toggle_playback on both with both idle starts both', () => {
+    const s = statusWith({ running: false, timer2: { running: false } });
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'both' }, s), ['start', 'timer2/start']);
+});
+
+test('toggle_playback on the second timer follows its running flag', () => {
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'timer2' }, statusWith({ timer2: { running: true } })), ['timer2/pause']);
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'timer2' }, statusWith({ timer2: { running: false } })), ['timer2/start']);
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'main' }), ['toggle_playback']);
+});
+
+test('toggle_playback on both with no second timer in the status still works', () => {
+    const s = statusWith({ timer2: null });
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'both' }, s), ['start', 'timer2/start']);
+});
+
+test('set_mode agenda only changes the main timer', () => {
+    assert.deepStrictEqual(cmds('set_mode', { mode: 'agenda', timer: 'both' }), ['mode?set=agenda']);
+    assert.deepStrictEqual(cmds('set_mode', { mode: 'agenda', timer: 'main' }), ['mode?set=agenda']);
+    assert.deepStrictEqual(cmds('set_mode', { mode: 'agenda', timer: 'timer2' }), []);
+});
+
+test('trigger_msg uses the saved destination unless one is chosen', () => {
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 1, destination: 'saved' }), ['message/trigger?index=0']);
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 2 }), ['message/trigger?index=1']);
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 1, destination: 'both' }), ['message/trigger?index=0&target=both']);
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 3, destination: 'timer2' }), ['message/trigger?index=2&target=timer2']);
+});
+
+test('trigger_msg on an empty slot sends nothing', () => {
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 4, destination: 'saved' }), []);
+    assert.deepStrictEqual(cmds('trigger_msg', { slot: 5, destination: 'both' }), []);
+});
+
+test('commandsFor keeps the v4.0.0 commands', () => {
+    assert.deepStrictEqual(cmds('set_indicator', { type: 'semaforo', action: 'on' }), ['indicator?type=semaforo&action=on']);
+    assert.deepStrictEqual(cmds('agenda_start', { index: 2 }), ['agenda/start?index=2']);
+    assert.deepStrictEqual(cmds('agenda_start', {}), ['agenda/start']);
+    assert.deepStrictEqual(cmds('agenda_start', { index: '' }), ['agenda/start']);
+    assert.deepStrictEqual(cmds('agenda_next', {}), ['agenda/next']);
+    assert.deepStrictEqual(cmds('agenda_stop', {}), ['agenda/stop']);
+    assert.deepStrictEqual(cmds('sync_start', {}), ['sync/start']);
+    assert.deepStrictEqual(cmds('sync_pause', {}), ['sync/pause']);
+    assert.deepStrictEqual(cmds('sync_reset', {}), ['sync/reset']);
+    assert.deepStrictEqual(cmds('sync_follow', { mode: 'toggle' }), ['sync/follow?mode=toggle']);
+    assert.deepStrictEqual(cmds('sync_now', {}), ['sync/now']);
+    assert.deepStrictEqual(cmds('undo', {}), ['undo']);
+    assert.deepStrictEqual(cmds('nonsense', {}), []);
+});
+
+const V400_ACTION_OPTION_IDS = {
+    toggle_playback: [], start: [], pause: [], toggle_msg: [], hide_msg: [], trigger_msg: ['slot'], reset: ['sec'],
+    reset_last: [], add: ['sec'], set_mode: ['mode'], set_indicator: ['type', 'action'], agenda_start: ['index'],
+    agenda_next: [], agenda_stop: [], sync_start: [], sync_pause: [], sync_reset: [], sync_follow: ['mode'], sync_now: [],
+};
+
+test('buildActions keeps every v4.0.0 action id and option id', () => {
+    const actions = lib('actions').buildActions({ send: async () => {}, getStatus: () => statusWith() });
+    for (const [id, optionIds] of Object.entries(V400_ACTION_OPTION_IDS)) {
+        assert.ok(actions[id], 'missing action ' + id);
+        const ids = actions[id].options.map((o) => o.id);
+        optionIds.forEach((o) => assert.ok(ids.includes(o), id + ' lost option ' + o));
+    }
+    assert.ok(actions.undo);
+});
+
+const TIMER_ACTIONS = ['toggle_playback', 'start', 'pause', 'reset', 'reset_last', 'add', 'set_mode', 'toggle_msg', 'hide_msg'];
+
+test('every timer option defaults to main and offers both timers', () => {
+    const actions = lib('actions').buildActions({ send: async () => {}, getStatus: () => statusWith() });
+    for (const id of TIMER_ACTIONS) {
+        const opt = actions[id].options.find((o) => o.id === 'timer');
+        assert.ok(opt, id + ' has no timer option');
+        assert.strictEqual(opt.default, 'main');
+        assert.deepStrictEqual(opt.choices.map((c) => c.id), ['main', 'timer2', 'both']);
+    }
+    const dest = actions.trigger_msg.options.find((o) => o.id === 'destination');
+    assert.strictEqual(dest.default, 'saved');
+    assert.deepStrictEqual(dest.choices.map((c) => c.id), ['saved', 'main', 'timer2', 'both']);
+    assert.ok(actions.set_mode.options.find((o) => o.id === 'mode').choices.some((c) => c.id === 'agenda'));
+});
+
+test('every number option carries the min and max the 2.x API asks for', () => {
+    const actions = lib('actions').buildActions({ send: async () => {}, getStatus: () => statusWith() });
+    for (const [id, a] of Object.entries(actions)) {
+        a.options.filter((o) => o.type === 'number').forEach((o) => {
+            assert.strictEqual(typeof o.min, 'number', id + '.' + o.id + ' min');
+            assert.strictEqual(typeof o.max, 'number', id + '.' + o.id + ' max');
+            assert.strictEqual(typeof o.default, 'number', id + '.' + o.id + ' default');
+        });
+    }
+});
+
+test('an action callback sends the paths in order', async () => {
+    const sent = [];
+    const actions = lib('actions').buildActions({ send: async (p) => { sent.push(p); return { ok: true }; }, getStatus: () => statusWith({ running: false, timer2: { running: false } }) });
+    await actions.start.callback({ options: { timer: 'both' } });
+    await actions.trigger_msg.callback({ options: { slot: 4, destination: 'saved' } });
+    await actions.reset.callback({ options: { sec: 90, timer: 'timer2' } });
+    assert.deepStrictEqual(sent, ['start', 'timer2/start', 'timer2/reset?sec=90']);
+});
