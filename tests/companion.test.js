@@ -570,3 +570,226 @@ test('the upgrade script handles empty lists', () => {
     assert.deepStrictEqual(r.updatedActions, []);
     assert.deepStrictEqual(r.updatedFeedbacks, []);
 });
+
+// --- layered presets (Task 6) ---
+
+const ICON_DATA = (() => { try { return require(path.join(MODULE_DIR, 'icons.js')); } catch (e) { return {}; } })();
+const presetBundle = () => lib('presets').buildPresets();
+const allActions = () => lib('actions').buildActions({ send: async () => {}, getStatus: () => statusWith() });
+const allFeedbacks = () => lib('feedbacks').buildFeedbacks({ getStatus: () => statusWith() });
+const groupsOf = (structure) => structure.flatMap((section) => section.definitions);
+const listedIds = (structure) => groupsOf(structure).flatMap((g) => g.presets);
+const entries = (presets) => Object.entries(presets);
+const stepActions = (preset) => preset.steps.flatMap((st) => st.down);
+const elementOf = (preset, id) => preset.elements.find((e) => e.id === id);
+
+test('every preset step names an existing action and only its option ids', () => {
+    const actions = allActions();
+    const { presets } = presetBundle();
+    assert.ok(entries(presets).length > 60);
+    for (const [id, p] of entries(presets)) {
+        for (const a of stepActions(p)) {
+            assert.ok(actions[a.actionId], `${id}: unknown action ${a.actionId}`);
+            const known = actions[a.actionId].options.map((o) => o.id);
+            Object.keys(a.options).forEach((k) => assert.ok(known.includes(k), `${id}: ${a.actionId} has no option ${k}`));
+        }
+    }
+});
+
+test('every preset feedback names an existing feedback and only its option ids', () => {
+    const feedbacks = allFeedbacks();
+    const { presets } = presetBundle();
+    for (const [id, p] of entries(presets)) {
+        for (const f of p.feedbacks) {
+            assert.ok(feedbacks[f.feedbackId], `${id}: unknown feedback ${f.feedbackId}`);
+            const known = feedbacks[f.feedbackId].options.map((o) => o.id);
+            Object.keys(f.options).forEach((k) => assert.ok(known.includes(k), `${id}: ${f.feedbackId} has no option ${k}`));
+        }
+    }
+});
+
+test('every state override targets the frame border colour', () => {
+    const { presets } = presetBundle();
+    for (const [id, p] of entries(presets)) {
+        for (const f of p.feedbacks) {
+            assert.ok(f.styleOverrides.length > 0, id + ' feedback without an override');
+            f.styleOverrides.forEach((o) => {
+                assert.strictEqual(o.elementId, 'frame', id);
+                assert.strictEqual(o.elementProperty, 'borderColor', id);
+                assert.strictEqual(typeof o.override, 'number', id);
+            });
+        }
+    }
+});
+
+test('the state feedbacks come in priority order', () => {
+    const order = ['timer_running', 'timer_warning', 'timer_danger', 'timer_expired', 'timer_disabled'];
+    const { presets } = presetBundle();
+    let checked = 0;
+    for (const [id, p] of entries(presets)) {
+        const idx = p.feedbacks.map((f) => order.indexOf(f.feedbackId)).filter((i) => i >= 0);
+        if (!idx.length) continue;
+        checked++;
+        assert.deepStrictEqual(idx, [0, 1, 2, 3, 4], id + ' misses a state or has them out of order');
+    }
+    assert.ok(checked >= 40, 'only ' + checked + ' presets carry the state ladder');
+});
+
+test('the state colours are the ones of the design', () => {
+    const { COLORS } = lib('colors');
+    const { presets } = presetBundle();
+    const p = presets.a_toggle;
+    const colourOf = (id) => p.feedbacks.find((f) => f.feedbackId === id).styleOverrides[0].override;
+    assert.strictEqual(colourOf('timer_running'), COLORS.RUNNING);
+    assert.strictEqual(colourOf('timer_warning'), COLORS.WARNING);
+    assert.strictEqual(colourOf('timer_danger'), COLORS.DANGER);
+    assert.strictEqual(colourOf('timer_expired'), COLORS.EXPIRED);
+    assert.strictEqual(colourOf('timer_disabled'), COLORS.OFF);
+    assert.strictEqual(p.feedbacks.find((f) => f.feedbackId === 'timer_running').options.timer, 'main');
+    assert.strictEqual(presets.b_toggle.feedbacks.find((f) => f.feedbackId === 'timer_running').options.timer, 'timer2');
+});
+
+test('every layered preset has a frame and a label, and every one with an action an icon', () => {
+    const { presets } = presetBundle();
+    for (const [id, p] of entries(presets)) {
+        assert.strictEqual(p.type, 'layered', id);
+        assert.ok(p.name, id + ' has no name');
+        assert.ok(elementOf(p, 'frame'), id + ' has no frame');
+        assert.ok(elementOf(p, 'label'), id + ' has no label');
+        if (stepActions(p).length) assert.ok(elementOf(p, 'icon'), id + ' has an action but no icon');
+    }
+});
+
+test('the resting border is the identity colour of its timer', () => {
+    const { COLORS } = lib('colors');
+    const { presets } = presetBundle();
+    for (const [id, p] of entries(presets)) {
+        const border = elementOf(p, 'frame').borderColor;
+        if (id.startsWith('a_')) assert.strictEqual(border, COLORS.A, id);
+        if (id.startsWith('b_')) assert.strictEqual(border, COLORS.B, id);
+        if (id.startsWith('sync_')) assert.strictEqual(border, COLORS.SYNC, id);
+    }
+    const f = elementOf(presets.a_toggle, 'frame');
+    assert.strictEqual(f.color, COLORS.FRAME);
+    assert.strictEqual(f.type, 'box');
+    assert.strictEqual(typeof f.borderWidth, 'number');
+    assert.ok(f.borderWidth > 0);
+});
+
+test('timer A presets act on the Main Timer and timer B presets on the Second Timer', () => {
+    const { presets } = presetBundle();
+    for (const [id, p] of entries(presets)) {
+        const timers = stepActions(p).map((a) => a.options.timer).filter(Boolean);
+        if (id.startsWith('a_')) timers.forEach((t) => assert.strictEqual(t, 'main', id));
+        if (id.startsWith('b_')) timers.forEach((t) => assert.strictEqual(t, 'timer2', id));
+        if (id.startsWith('both_')) timers.forEach((t) => assert.strictEqual(t, 'both', id));
+    }
+});
+
+function pngSize(dataUri) {
+    const buf = Buffer.from(dataUri.split(',')[1], 'base64');
+    assert.strictEqual(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+    return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
+
+test('every icon exists and is a 96x96 PNG data URI', () => {
+    const { presets } = presetBundle();
+    const used = new Set();
+    for (const [id, p] of entries(presets)) {
+        const icon = elementOf(p, 'icon');
+        if (!icon) continue;
+        assert.ok(icon.base64Image && icon.base64Image.startsWith('data:image/png;base64,'), id + ' icon is not a PNG data URI');
+        assert.deepStrictEqual(pngSize(icon.base64Image), { width: 96, height: 96 }, id);
+        used.add(icon.base64Image);
+    }
+    assert.ok(ICON_DATA.undo, 'icons.js has no undo icon');
+    assert.deepStrictEqual(pngSize(ICON_DATA.undo), { width: 96, height: 96 });
+    assert.ok(used.has(ICON_DATA.undo), 'the undo icon is used by a preset');
+});
+
+test('every preset is listed in exactly one group and every listed preset exists', () => {
+    const { structure, presets } = presetBundle();
+    const listed = listedIds(structure);
+    assert.strictEqual(new Set(listed).size, listed.length, 'a preset is listed twice');
+    listed.forEach((id) => assert.ok(presets[id], 'listed but missing: ' + id));
+    Object.keys(presets).forEach((id) => assert.ok(listed.includes(id), 'not listed: ' + id));
+    assert.deepStrictEqual(structure.map((s) => s.id), ['timer_a', 'timer_b', 'both', 'messages', 'sync', 'agenda', 'displays']);
+    structure.forEach((s) => {
+        assert.ok(s.name);
+        s.definitions.forEach((g) => { assert.strictEqual(g.type, 'simple'); assert.ok(g.id && g.name && g.presets.length); });
+    });
+});
+
+test('timer A and timer B have the same buttons except the A-only ones', () => {
+    const { presets } = presetBundle();
+    const suffixes = (prefix) => Object.keys(presets).filter((id) => id.startsWith(prefix)).map((id) => id.slice(prefix.length)).sort();
+    const a = suffixes('a_');
+    const b = suffixes('b_');
+    assert.deepStrictEqual(a.filter((s) => !b.includes(s)), ['bar_off', 'bar_on', 'mode_agenda', 'semaforo_off', 'semaforo_on', 'undo']);
+    assert.deepStrictEqual(b.filter((s) => !a.includes(s)), []);
+    ['toggle', 'start', 'pause', 'reset', 'sub_min', 'add_min', 't60', 't300', 't600', 't900', 't1800', 't3600',
+        'mode_countdown', 'mode_countup', 'mode_timeofday', 'mode_logo', 'hours', 'minutes', 'seconds'].forEach((s) => assert.ok(b.includes(s), 'b_' + s));
+});
+
+test('the toggle buttons show the clock of their timer', () => {
+    const { presets } = presetBundle();
+    assert.ok(elementOf(presets.a_toggle, 'label').text.includes('$(smart-timer-pro:time)'));
+    assert.ok(elementOf(presets.b_toggle, 'label').text.includes('$(smart-timer-pro:t2_time)'));
+    assert.ok(elementOf(presets.a_hours, 'label').text.includes('$(smart-timer-pro:hours)'));
+    assert.ok(elementOf(presets.b_seconds, 'label').text.includes('$(smart-timer-pro:t2_seconds)'));
+});
+
+test('the message slot buttons show the text and the destination', () => {
+    const { presets } = presetBundle();
+    for (let n = 1; n <= 5; n++) {
+        const p = presets['msg_slot_' + n];
+        const label = elementOf(p, 'label').text;
+        assert.ok(label.includes(`$(smart-timer-pro:msg_${n})`), 'text ' + n);
+        assert.ok(label.includes(`$(smart-timer-pro:msg_${n}_target)`), 'destination ' + n);
+        assert.deepStrictEqual(stepActions(p), [{ actionId: 'trigger_msg', options: { slot: n, destination: 'saved' } }]);
+        const live = p.feedbacks.filter((f) => f.feedbackId === 'message_live');
+        assert.deepStrictEqual(live.map((f) => [f.options.timer, f.options.slot]).sort(), [['main', n], ['timer2', n]]);
+    }
+    for (const [id, timer] of [['msg_toggle_a', 'main'], ['msg_toggle_b', 'timer2'], ['msg_toggle_ab', 'both']]) {
+        assert.deepStrictEqual(stepActions(presets[id]), [{ actionId: 'toggle_msg', options: { timer } }]);
+    }
+    assert.deepStrictEqual(stepActions(presets.msg_hide_all), [{ actionId: 'hide_msg', options: { timer: 'both' } }]);
+});
+
+const V400_PRESET_EQUIVALENTS = {
+    smart_timer: 'a_toggle', go_start: 'a_start', pause_stop: 'a_pause', smart_message: 'msg_toggle_a', reset_last: 'a_reset',
+    trigger_msg_1: 'msg_slot_1', trigger_msg_2: 'msg_slot_2', trigger_msg_3: 'msg_slot_3', trigger_msg_4: 'msg_slot_4', trigger_msg_5: 'msg_slot_5',
+    mode_countdown: 'a_mode_countdown', mode_countup: 'a_mode_countup', mode_timeofday: 'a_mode_timeofday', mode_logo: 'a_mode_logo', mode_agenda: 'a_mode_agenda',
+    reset_60: 'a_t60', reset_300: 'a_t300', reset_600: 'a_t600', reset_900: 'a_t900', reset_1800: 'a_t1800', reset_3600: 'a_t3600',
+    add_min: 'a_add_min', sub_min: 'a_sub_min', bar_on: 'a_bar_on', bar_off: 'a_bar_off', semaforo_on: 'a_semaforo_on', semaforo_off: 'a_semaforo_off',
+    agenda_start: 'agenda_start', agenda_next: 'agenda_next', agenda_stop: 'agenda_stop', agenda_display: 'agenda_display',
+    display_hours: 'a_hours', display_minutes: 'a_minutes', display_seconds: 'a_seconds',
+    sync_display_hours: 'sync_display_hours', sync_display_minutes: 'sync_display_minutes', sync_display_seconds: 'sync_display_seconds', sync_display_ms: 'sync_display_ms',
+    sync_now: 'sync_now', sync_follow: 'sync_follow', sync_start: 'sync_start', sync_pause: 'sync_pause', sync_reset: 'sync_reset',
+};
+
+test('every v4.0.0 preset has an equivalent', () => {
+    const { presets } = presetBundle();
+    for (const [old, now] of Object.entries(V400_PRESET_EQUIVALENTS)) assert.ok(presets[now], `${old} -> ${now} is missing`);
+});
+
+test('the sync buttons flag a lost signal and the follow button its state', () => {
+    const { COLORS } = lib('colors');
+    const { presets } = presetBundle();
+    for (const id of ['sync_follow', 'sync_now', 'sync_start', 'sync_pause', 'sync_reset', 'sync_display_hours', 'sync_display_ms']) {
+        const lost = presets[id].feedbacks.find((f) => f.feedbackId === 'sync_connected_state');
+        assert.ok(lost, id + ' does not flag a lost signal');
+        assert.strictEqual(lost.styleOverrides[0].override, COLORS.EXPIRED);
+    }
+    const follow = presets.sync_follow.feedbacks.find((f) => f.feedbackId === 'sync_follow_state');
+    assert.strictEqual(follow.styleOverrides[0].override, COLORS.MESSAGE);
+    assert.strictEqual(presets.sync_follow.feedbacks.at(-1).feedbackId, 'sync_connected_state');
+});
+
+test('LAYOUT holds the numbers to tune after looking at the real buttons', () => {
+    const { LAYOUT } = lib('presets');
+    for (const key of ['borderWidth', 'cornerRadius']) assert.strictEqual(typeof LAYOUT[key], 'number', key);
+    for (const key of ['icon', 'label', 'display']) {
+        ['x', 'y', 'width', 'height'].forEach((k) => assert.strictEqual(typeof LAYOUT[key][k], 'number', key + '.' + k));
+    }
+});
