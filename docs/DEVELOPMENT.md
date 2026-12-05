@@ -144,8 +144,9 @@ GitHub Actions (`.github/workflows/ci.yml`):
 
 - On every push and pull request to `master`: runs `npm test`
 - On version tags (`v*`): runs the tests, builds the Windows installer, the
-  macOS builds (Intel x64 + Apple Silicon arm64, uploaded as workflow
-  artifacts) and the Companion module
+  macOS builds (Intel x64 + Apple Silicon arm64) and the Companion module;
+  the macOS zips (`Smart-Timer-Pro-X.Y.Z-mac-x64.zip` and `-mac-arm64.zip`) are attached
+  to the GitHub release by the `release-mac` job
 
 To release: bump the version (`npm run bump:minor` etc.), commit, and push a
 tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). The workflow does the rest.
