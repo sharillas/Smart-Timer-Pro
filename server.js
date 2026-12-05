@@ -1867,30 +1867,53 @@ app.get('/api/audio', (req, res) => {
     res.json({ audioEnd, audioWarning, audioDanger });
 });
 
+// the clock text Companion shows: "MM:SS" with a leading "-" when negative, and the "+MM:SS" overtime text
+function formatClock(seconds) {
+    const abs = Math.abs(seconds);
+    const text = Math.floor(abs / 60).toString().padStart(2, '0') + ':' + (abs % 60).toString().padStart(2, '0');
+    return { time: (seconds < 0 ? '-' : '') + text, overTime: seconds < 0 ? '+' + text : '' };
+}
+
 app.get('/api/companion', (req, res) => {
     const active = state.mode === 'countup' ? state.countupTime : state.timeLeft;
-    const abs = Math.abs(active);
-    const timeStr = (active < 0 ? '-' : '') +
-        Math.floor(abs / 60).toString().padStart(2, '0') + ':' +
-        (abs % 60).toString().padStart(2, '0');
-
-    const overTimeStr = active < 0
-        ? '+' + Math.floor(abs / 60).toString().padStart(2, '0') + ':' + (abs % 60).toString().padStart(2, '0')
-        : '';
+    const main = formatClock(active);
+    const t2 = state.timer2;
+    const t2Active = t2.mode === 'countup' ? t2.countupTime : t2.timeLeft;
+    const second = formatClock(t2Active);
 
     res.json({
-        time: timeStr,
+        time: main.time,
         running: state.isRunning,
         msg_active: state.showMessage,
         raw_seconds: active,
-        over_time: overTimeStr,
+        over_time: main.overTime,
         mode: state.mode,
         alertLevel: state.alertLevel,
         messages: quickMessageTexts(),
+        messageTargets: quickMessages.map((m) => m.target),
         agendaActive: state.agendaActive,
         agendaName: state.agendaName,
         agendaTimeLeft: state.agendaTimeLeft,
         agendaTotal: state.agendaTotal,
+        main: {
+            enabled: settings.mainTimerEnabled !== false,
+            name: settings.mainTimerName || '',
+            message: state.message || '',
+            showMessage: !!state.showMessage
+        },
+        timer2: {
+            enabled: settings.timer2Enabled !== false,
+            name: settings.timer2Name || '',
+            message: t2.message || '',
+            showMessage: !!t2.showMessage,
+            mode: t2.mode,
+            running: t2.isRunning,
+            alertLevel: t2.alertLevel,
+            raw_seconds: t2Active,
+            time: second.time,
+            over_time: second.overTime
+        },
+        syncEnabled: settings.syncEnabled !== false,
         syncTime: Math.round(state.syncTimer.timeLeft),
         syncTimeMs: Math.round(state.syncTimer.timeLeft * 1000),
         syncConnected: state.syncTimer.connected,

@@ -94,10 +94,18 @@ Optimized state for Companion/Stream Deck integration.
   "mode": "countdown",
   "alertLevel": "normal",
   "messages": ["Wrap Up Now", "Q&A Starting", "5 Minutes Left", "Speak Up"],
+  "messageTargets": ["main", "main", "main", "main"],
+  "main": { "enabled": true, "name": "", "message": "", "showMessage": false },
+  "timer2": {
+    "enabled": true, "name": "", "message": "", "showMessage": false,
+    "mode": "countdown", "running": false, "alertLevel": "normal",
+    "raw_seconds": 600, "time": "10:00", "over_time": ""
+  },
   "agendaActive": false,
   "agendaName": "",
   "agendaTimeLeft": 0,
   "agendaTotal": 0,
+  "syncEnabled": true,
   "syncTime": 0,
   "syncTimeMs": 0,
   "syncConnected": false,
@@ -107,7 +115,11 @@ Optimized state for Companion/Stream Deck integration.
 }
 ```
 
-`msg_active` is the Main Timer's message. `messages` stays a list of strings.
+The top-level fields describe the Main Timer, as before. `main` and `timer2` carry each timer's
+name, whether it is switched on, and its message; `timer2` also carries its own clock
+(`raw_seconds` is the countdown or count-up value by mode, `time` and `over_time` are formatted
+like the Main Timer's). `messages` stays a list of strings; `messageTargets` is parallel to it and
+holds `main`, `timer2` or `both` for each quick message. `syncEnabled` is the External Sync switch.
 
 ### `GET /api/network`
 

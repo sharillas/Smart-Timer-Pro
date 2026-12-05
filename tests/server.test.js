@@ -1893,3 +1893,68 @@ test('fix M-2: an image with an empty or zero-byte payload is refused with 400',
         await clearLogos();
     }
 });
+
+// --- /api/companion: the second timer, names and message destinations (Companion v4) ---
+
+const V400_COMPANION_KEYS = [
+    'time', 'running', 'msg_active', 'raw_seconds', 'over_time', 'mode', 'alertLevel', 'messages',
+    'agendaActive', 'agendaName', 'agendaTimeLeft', 'agendaTotal', 'syncTime', 'syncTimeMs',
+    'syncConnected', 'syncRunning', 'syncFollowing', 'syncSource',
+];
+
+test('companion endpoint keeps every field of v4.0.0', async () => {
+    const r = await json('/api/companion');
+    V400_COMPANION_KEYS.forEach((k) => assert.ok(k in r.body, 'missing ' + k));
+});
+
+test('companion endpoint carries the second timer', async () => {
+    await api('/api/settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ timer2Name: 'Stage B', timer2Enabled: true }),
+    });
+    await api('/api/timer2/mode?set=countdown');
+    await api('/api/timer2/reset?sec=90');
+    const { body } = await json('/api/companion');
+    assert.strictEqual(body.timer2.raw_seconds, 90);
+    assert.strictEqual(body.timer2.time, '01:30');
+    assert.strictEqual(body.timer2.name, 'Stage B');
+    assert.strictEqual(body.timer2.enabled, true);
+    assert.strictEqual(body.timer2.running, false);
+    assert.strictEqual(body.timer2.mode, 'countdown');
+    assert.strictEqual(body.timer2.alertLevel, 'normal');
+    assert.strictEqual(body.main.enabled, true);
+    assert.strictEqual(typeof body.syncEnabled, 'boolean');
+});
+
+test('companion endpoint shows the message of each timer', async () => {
+    await api('/api/message/hide');
+    await api('/api/message/set?text=Hi&target=timer2');
+    await api('/api/message/toggle?target=timer2');
+    const { body } = await json('/api/companion');
+    assert.strictEqual(body.timer2.message, 'Hi');
+    assert.strictEqual(body.timer2.showMessage, true);
+    assert.strictEqual(body.main.showMessage, false);
+    await api('/api/message/hide');
+});
+
+test('companion endpoint lists the destination of every quick message', async () => {
+    let list = (await json('/api/messages/full')).body;
+    for (let i = list.length - 1; i >= 0; i--) await api('/api/messages/remove?index=' + i);
+    await api('/api/messages/add?text=Alpha');
+    await api('/api/messages/add?text=Beta&target=both');
+    const { body } = await json('/api/companion');
+    assert.deepStrictEqual(body.messages, ['Alpha', 'Beta']);
+    assert.deepStrictEqual(body.messageTargets, ['main', 'both']);
+});
+
+test('companion endpoint reports a counting-up second timer', async () => {
+    await api('/api/timer2/mode?set=countup');
+    await api('/api/timer2/add?sec=5');
+    const { body } = await json('/api/companion');
+    assert.strictEqual(body.timer2.mode, 'countup');
+    assert.strictEqual(body.timer2.raw_seconds, 5);
+    assert.strictEqual(body.timer2.time, '00:05');
+    assert.strictEqual(body.timer2.over_time, '');
+    await api('/api/timer2/mode?set=countdown');
+});
