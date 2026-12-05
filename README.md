@@ -61,9 +61,31 @@ The WEB TIMER button of each timer opens its output page in the browser (`/prese
 ![Web Timer](assets/screenshot_remote.png)
 
 ### Companion Module - Preset Buttons
-Stream Deck presets via Bitfocus Companion 5.0 or later: icon buttons with a coloured border that follows the state of each timer (running, warning, danger, expired), controls for the Main and the Second Timer, messages with a destination, agenda controls and external sync HH:MM:SS:MS.
+Stream Deck presets via Bitfocus Companion 5.0 or later (module API 2.x). Every button keeps its icon and gains a coloured border: blue for Timer A (Main), violet for Timer B (Second), teal for External Sync. Both timers have their own full set of presets, and the same buttons work on a Stream Deck and on the web emulator buttons. The install and the preset list are in [docs/COMPANION.md](docs/COMPANION.md).
 
 ![Companion Module](assets/screenshot_Companion_Module.png)
+
+#### Borders that follow the state of the timer
+The border turns green while the timer runs, yellow in warning, orange in danger, red when it has expired and grey when the timer is switched off. Every button of a timer follows its colour, so the state shows on the whole page at a glance.
+
+![Companion Module - states](assets/screenshot_Companion_states.png)
+
+#### Messages with a destination
+Show or hide a message on Timer A, Timer B or both (A+B); the border turns blue while the message is on screen. The five quick messages show their text and their destination on the button, and A+B has its own Start, Pause and Reset.
+
+![Companion Module - messages](assets/screenshot_Companion_messages.png)
+
+#### External Sync
+Follow, Sync now, Start, Pause and Reset for the External Sync timer, and its clock as HH : MM : SS : MS buttons. The border turns blue while it follows the source and red when the signal is lost.
+
+![Companion Module - External Sync](assets/screenshot_Companion_sync.png)
+
+#### Agenda and status indicators
+Start a session, go to the next one, stop the rundown and show the time left and the session name; Bar and Semáforo on or off, and the AGENDA display mode.
+
+![Companion Module - Agenda](assets/screenshot_Companion_agenda.png)
+
+> The Companion images are drawn from the module's own presets (icons, borders, variables and feedbacks) with `node scripts/render-companion-previews.js` (needs the `playwright` package and a Chromium).
 
 > Screenshots can be regenerated with `npx electron scripts/capture-screenshots.js` (starts a temporary server with demo data and captures all pages).
 
@@ -135,11 +157,12 @@ Smart-Timer-Pro/
 ├── scripts/
 │   ├── make-icon.js         # Generates icon.png / icon.ico / icon.icns / logo.png / favicons (npm run icon)
 │   ├── capture-screenshots.js
+│   ├── render-companion-previews.js  # Draws the Companion preset buttons for the README
 │   ├── build-installer.js
 │   └── after-pack.js        # Patches the Windows exe icon after packaging
 ├── companion/
 │   └── smart-timer-pro/     # Bitfocus Companion module
-├── docs/                    # CHANGELOG, DEVELOPMENT, API, OBS, OPERATOR_GUIDE, SYNC_GUIDE
+├── docs/                    # CHANGELOG, DEVELOPMENT, API, COMPANION, OBS, OPERATOR_GUIDE, SYNC_GUIDE
 └── public/
     ├── index.html           # Moderator control panel
     ├── presenter.html       # Fullscreen presenter view (?view=sync / ?view=timer2)
