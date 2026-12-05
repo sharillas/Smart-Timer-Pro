@@ -863,20 +863,20 @@ test('the entry loads with the real base', async (t) => {
     assert.deepStrictEqual(fields.map((f) => f.id).filter((id) => ['host', 'port', 'pin'].includes(id)), ['host', 'port', 'pin']);
 });
 
-test('the version is 4.1.0 everywhere', () => {
+test('the version is 4.1.1 everywhere', () => {
     const root = path.join(__dirname, '..');
     const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
-    assert.strictEqual(JSON.parse(read('package.json')).version, '4.1.0');
+    assert.strictEqual(JSON.parse(read('package.json')).version, '4.1.1');
     const lock = JSON.parse(read('package-lock.json'));
-    assert.strictEqual(lock.version, '4.1.0');
-    assert.strictEqual(lock.packages[''].version, '4.1.0');
-    assert.strictEqual(readJson('package.json').version, '4.1.0');
-    assert.strictEqual(readJson('companion', 'manifest.json').version, '4.1.0');
-    assert.ok(read('README.md').includes('Vers%C3%A3o-4.1.0-green'));
-    assert.ok(read('README.md').includes('Smart Timer Pro Setup 4.1.0.exe'));
-    assert.ok(/^## \[4\.1\.0\] - /m.test(read('docs', 'CHANGELOG.md')));
-    assert.ok(read('docs', 'CHANGELOG.md').indexOf('## [4.1.0]') < read('docs', 'CHANGELOG.md').indexOf('## [4.0.0]'));
-    assert.ok(read('docs', 'API.md').includes('"version": "4.1.0"'));
+    assert.strictEqual(lock.version, '4.1.1');
+    assert.strictEqual(lock.packages[''].version, '4.1.1');
+    assert.strictEqual(readJson('package.json').version, '4.1.1');
+    assert.strictEqual(readJson('companion', 'manifest.json').version, '4.1.1');
+    assert.ok(read('README.md').includes('Vers%C3%A3o-4.1.1-green'));
+    assert.ok(read('README.md').includes('Smart Timer Pro Setup 4.1.1.exe'));
+    assert.ok(/^## \[4\.1\.1\] - /m.test(read('docs', 'CHANGELOG.md')));
+    assert.ok(read('docs', 'CHANGELOG.md').indexOf('## [4.1.1]') < read('docs', 'CHANGELOG.md').indexOf('## [4.0.0]'));
+    assert.ok(read('docs', 'API.md').includes('"version": "4.1.1"'));
 });
 
 test('the Companion guide covers the new module and its verification checklist', () => {

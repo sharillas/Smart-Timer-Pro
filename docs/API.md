@@ -55,7 +55,7 @@ Returns full timer state (the same object the `stateUpdate` socket event carries
   "mode": "countdown",
   "logo": { "main": 0, "timer2": 0 },
   "alertLevel": "normal",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "settings": { ... },
   "agendaActive": false,
   "syncTimer": { "timeLeft": 0, "initialTime": 0, "isRunning": false, "following": false, "connected": false, "sourceLabel": "SYNC" },

@@ -3,7 +3,7 @@
 Professional Stage Timer for Windows and macOS -- developed for **smartchoice**.
 
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Propriet%C3%A1ria-blue.svg)](LICENSE)
-[![Versão](https://img.shields.io/badge/Vers%C3%A3o-4.1.0-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
+[![Versão](https://img.shields.io/badge/Vers%C3%A3o-4.1.1-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
 [![Windows](https://img.shields.io/badge/Windows-x64-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![macOS](https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![Electron](https://img.shields.io/badge/Electron-28-blue.svg)](https://www.electronjs.org/)
@@ -299,7 +299,7 @@ The installer is standalone -- no Node.js, Electron, or any runtime required on 
 ## Installation
 
 ### Windows
-1. Run `Smart Timer Pro Setup 4.1.0.exe`
+1. Run `Smart Timer Pro Setup 4.1.1.exe`
 2. Follow the installer wizard
 3. Launch from desktop shortcut or Start Menu
 

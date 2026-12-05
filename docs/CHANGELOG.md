@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.1.1] - 2026-12-05
+
+The Companion buttons no longer draw their icon and text over the coloured border.
+
+### Fixes
+- Companion presets: the icon, the label and the clock digits now stay inside the border, so a long label such as "START A+B" or "SEMAFORO ON" no longer touches it; long labels shrink to fit the button
+
+### Changes
+- README: new previews of the Companion presets (state borders, messages with a destination, External Sync, Agenda and status indicators), drawn from the module's own presets with `scripts/render-companion-previews.js`
+
 ## [4.1.0] - 2026-12-05
 
 The Companion module is rebuilt for Bitfocus Companion 5.0 and covers everything that changed in v4.

@@ -1,6 +1,6 @@
 {
   "name": "companion-module-smart-timer-pro",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "main": "main.mjs",
   "license": "UNLICENSED",
   "type": "commonjs",
