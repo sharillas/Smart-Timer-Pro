@@ -3,7 +3,7 @@
 Professional Stage Timer for Windows and macOS -- developed for **smartchoice**.
 
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Propriet%C3%A1ria-blue.svg)](LICENSE)
-[![Versão](https://img.shields.io/badge/Vers%C3%A3o-3.0.0-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
+[![Versão](https://img.shields.io/badge/Vers%C3%A3o-4.0.0-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
 [![Windows](https://img.shields.io/badge/Windows-x64-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![macOS](https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![Electron](https://img.shields.io/badge/Electron-28-blue.svg)](https://www.electronjs.org/)
@@ -16,17 +16,17 @@ A full-featured countdown/count-up timer for live events, conferences, and stage
 ## Screenshots
 
 ### GUI - Controller
-Main control panel: transport (START/PAUSE/RESET), presets, agenda, messaging, second timer and external sync timer cards, live monitor preview, and the always-open settings column on the right.
+Operator window: one strip per timer (Main, Second, External Sync) with START/PAUSE/RESET, modes, screen elements and Output row; presets, agenda, messaging with a destination per message, a logo per timer, the Live Monitor (here showing the Second Timer) and the always-open settings column on the right.
 
 ![GUI Controller](assets/screenshot_GUI_1.png)
 
 ### GUI - Agenda Live
-Agenda/rundown running: session timeline, "now playing" card, live message badge and Semáforo on.
+Agenda/rundown running: session timeline, "now playing" card, a message live on both timers (A+B badge) and Semáforo on.
 
 ![GUI Agenda Live](assets/screenshot_GUI_2.png)
 
 ### Settings Column
-Always-open settings column: collapsible groups (accordion), timers display options (colors, background, position, size), security, webhook/OSC and updates — changes apply with APPLY.
+Always-open settings column in four sections (Main Timer, Second Timer, External Sync, System) with collapsible groups; every timer has its own font, position, colors, background, logo, messages, loading bar, semáforo and clock. Changes only take effect with APPLY (DISCARD drops them).
 
 ![Settings](assets/screenshot_settings.png)
 
@@ -49,6 +49,11 @@ Second presenter window that follows the remaining time of a cue running in Reso
 Independent second timer running on its own display output (countdown / count-up / time of day / logo), with its own colors, bar, semaforo, clock, message and logo.
 
 ![Second Timer Presenter](assets/screenshot_timer2_presenter.png)
+
+### Second Timer - Logo
+The Second Timer has its own Logo mode and its own logo, independent from the Main Timer.
+
+![Second Timer Logo](assets/screenshot_timer2_logo.png)
 
 ### Web Timer / remote page (phone/tablet)
 The WEB TIMER button of each timer opens its output page in the browser (`/presenter.html`, `?view=timer2`, `?view=sync`); its menu copies the link for another device. The lightweight remote page at `/remote.html` has START/PAUSE, RESET, +1m/-1m and message toggle.
@@ -271,7 +276,7 @@ The installer is standalone -- no Node.js, Electron, or any runtime required on 
 ## Installation
 
 ### Windows
-1. Run `Smart Timer Pro Setup 3.0.0.exe`
+1. Run `Smart Timer Pro Setup 4.0.0.exe`
 2. Follow the installer wizard
 3. Launch from desktop shortcut or Start Menu
 

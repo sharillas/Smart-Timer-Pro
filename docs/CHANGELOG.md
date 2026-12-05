@@ -1,5 +1,43 @@
 # Changelog
 
+## [4.0.0] - 2026-12-05
+
+A redesign of the operator window and a complete second timer. Every timer is now a self-contained unit with its own controls, screen elements, outputs and settings. The API commands and the Companion module from v3 keep working: a command without a target still acts on the Main Timer.
+
+### New Features
+- **New operator window**: warm graphite design with bundled fonts (Inter for the interface, JetBrains Mono for the times), one strip per timer (Main, Second, External Sync) on the left and the settings fixed on the right; narrow-window layout included
+- **Complete Second Timer**: its own background, logo, messages, loading bar, semáforo, clock, font and colours, and its own Logo mode, drawn on the output by the same code as the Main Timer
+- **Timer names**: the Main and Second Timer can be named in the settings; the names show in the operator window only (strips, message destinations, presets), never on the outputs or in the API
+- **On/off switch per timer**: a switched-off timer disappears from the operator window; a timer that is running or has an output open cannot be switched off (APPLY warns and keeps it on)
+- **Messages with a destination**: each quick message is saved with its destination (Main Timer, Second Timer or both) and the "Send to" selector shows live status per timer
+- **One logo per timer**: the Main and Second Timer each have their own logo, served as an image with a version number instead of being re-sent on every update
+- **Outputs per timer**: every strip has an Output row — **Display** (full screen on an external monitor, the primary display is never used), **Window** (resizable window for when there is no external monitor) and **Web Timer** (the timer page in the browser, link copyable); the page learns about monitors being plugged or unplugged
+- **Live Monitor selector**: preview the Main or the Second Timer live
+- **New v4 icon (Contagem)**: per-size artwork — full icon from 48 px, simplified at 32 px, ring only at 24 and 16 px — for the app, installer, tray (per-scale files) and header
+- **Apply and Discard**: nothing in the settings changes live until APPLY; only the fields you changed are sent, DISCARD drops them, and audio uploads and External Sync fields wait for APPLY too
+- **External Sync in the settings**: Resolume, Pixera, WATCHOUT and OSC are configured in their own settings section; TEST CONNECTION uses the values you have typed but not applied yet; Pixera has its own host; the OSC listener rebinds when the port changes
+
+### Changes
+- **PIN protects by default**: every endpoint needs the PIN unless it is on the read-only allowlist, and a test checks that no route is left out
+- **Settings validated on the server**: values out of range are refused or clamped; profiles and presets are clamped to the valid range
+- **Output settings**: transparent background is available for the Main and Second Timer (applied when the output is opened)
+- **Second Timer bar** is centred by default (X 50)
+
+### Fixes
+- Setting X or Y to 0 no longer falls back to the default
+- The PIN can be removed by clearing the box and saving
+- APPLY no longer sends every field, so a setting changed from another station is not reset silently
+- The untranslated `sync_guide_btn` label in the External Sync card
+- Profile import no longer brings in a switched-off timer that is busy; hiding a message with no target hides it on every timer
+- FOLLOW works with a PIN set; the Pixera IP kept in `syncHost` by a v3.0.1 settings file is migrated only when Pixera was the source
+- Tests read source files with LF line endings so they pass on Windows checkouts
+
+### Known limitations
+- Second Timer labels in the settings are English only
+- The main timer default bar position (X 10) draws the bar partly off-screen on the left; adjust it in Position & Size
+- A logo that is refused on upload gives no message to the operator, and logos have no size limit
+- macOS builds and Companion actions for the Second Timer are not part of this release
+
 ## [3.0.1] - 2026-10-03
 
 ### Fixes
