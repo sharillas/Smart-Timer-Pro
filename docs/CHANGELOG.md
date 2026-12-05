@@ -21,6 +21,8 @@ The Companion module is rebuilt for Bitfocus Companion 5.0 and covers everything
 ### Fixes
 - A change of port or PIN in the connection now applies at once (the previous module kept the first values until Companion restarted)
 - A wrong PIN is shown as "Authentication failure" instead of being ignored
+- A request that never answers (the PC asleep, a cable pulled) no longer freezes the clock and borders: every request times out after 1.5 seconds and the connection turns red
+- "Both" no longer starts, pauses or resets a timer that is switched off in the app
 - A quick message slot that is empty no longer sends a request
 
 ## [4.0.0] - 2026-12-05

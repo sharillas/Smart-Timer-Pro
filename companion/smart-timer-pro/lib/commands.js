@@ -12,10 +12,15 @@ const timerOf = (options) => (options && MESSAGE_TARGETS.includes(options.timer)
 const mainPath = (p) => p;
 const t2Path = (p) => 'timer2/' + p;
 
-function perTimer(timer, path) {
+// `both` leaves out a timer the app reports as switched off (a hidden timer must not be started);
+// without the second-timer data (an older app) both are sent
+function perTimer(timer, path, status) {
     if (timer === 'main') return [mainPath(path)];
     if (timer === 'timer2') return [t2Path(path)];
-    return [mainPath(path), t2Path(path)];
+    const paths = [];
+    if (!(status && status.main && status.main.enabled === false)) paths.push(mainPath(path));
+    if (!(status && status.timer2 && status.timer2.enabled === false)) paths.push(t2Path(path));
+    return paths;
 }
 
 function commandsFor(actionId, options, status) {
@@ -28,21 +33,21 @@ function commandsFor(actionId, options, status) {
             const running = (status && status.timer2 && status.timer2.running) || false;
             if (timer === 'timer2') return [running ? t2Path('pause') : t2Path('start')];
             const anyRunning = running || !!(status && status.main && status.main.running);
-            return perTimer('both', anyRunning ? 'pause' : 'start');
+            return perTimer('both', anyRunning ? 'pause' : 'start', status);
         }
         case 'start':
         case 'pause':
-            return perTimer(timer, actionId);
+            return perTimer(timer, actionId, status);
         case 'reset':
-            return perTimer(timer, `reset?sec=${o.sec}`);
+            return perTimer(timer, `reset?sec=${o.sec}`, status);
         case 'reset_last':
-            return perTimer(timer, 'reset');
+            return perTimer(timer, 'reset', status);
         case 'add':
-            return perTimer(timer, `add?sec=${o.sec}`);
+            return perTimer(timer, `add?sec=${o.sec}`, status);
         case 'set_mode':
             // Agenda belongs to the Main Timer only
             if (o.mode === 'agenda') return timer === 'timer2' ? [] : [mainPath('mode?set=agenda')];
-            return perTimer(timer, `mode?set=${o.mode}`);
+            return perTimer(timer, `mode?set=${o.mode}`, status);
         case 'toggle_msg':
             return [timer === 'main' ? 'message/toggle' : `message/toggle?target=${timer}`];
         case 'hide_msg':

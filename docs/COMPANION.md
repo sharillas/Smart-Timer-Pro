@@ -7,7 +7,7 @@ From Smart Timer Pro 4.1 the module is built for **Companion 5.0 or later**. It 
 ## Requirements
 
 - **Bitfocus Companion 5.0 or later** (the module does not load in Companion 4)
-- Smart Timer Pro 4.0 or later on the same network (4.1 for the Second Timer data and the message destinations; with 4.0 the Second Timer buttons work but their clock and border stay idle)
+- Smart Timer Pro 4.0 or later on the same network (4.1 for the Second Timer data and the message destinations; with 4.0 the Second Timer buttons work, but their clock stays at 00:00 and their border stays grey)
 - Elgato Stream Deck, or the Companion web buttons emulator
 
 ## Installation
@@ -30,7 +30,7 @@ The host, port and PIN take effect as soon as you save them. A wrong PIN shows *
 
 ## Buttons: icons and borders
 
-Every preset is a layered button: a dark face, a white icon, a label and a **border**. The border colour tells you which timer a button belongs to and what that timer is doing:
+Every preset is a layered button: a dark face, a white icon (the clock buttons have none), a label and a **border**. The border colour tells you which timer a button belongs to and what that timer is doing:
 
 | Border | Meaning |
 |---|---|

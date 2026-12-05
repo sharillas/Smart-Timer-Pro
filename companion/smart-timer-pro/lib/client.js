@@ -1,9 +1,13 @@
 'use strict';
 
-// The HTTP side of the module. The host, port and PIN are read on every call, so a change in the
+// The HTTP side of the module. Every request has a timeout: one that never answers (the PC went to
+// sleep, the cable was pulled) must not hold the status poll, which runs one request at a time.
+// The host, port and PIN are read on every call, so a change in the
 // connection settings takes effect at once (v4.0.0 captured the port and the PIN once).
 
-function createClient({ getConfig, fetchImpl }) {
+const DEFAULT_TIMEOUT_MS = 1500;
+
+function createClient({ getConfig, fetchImpl, timeoutMs = DEFAULT_TIMEOUT_MS }) {
     const doFetch = fetchImpl || ((...args) => fetch(...args));
 
     const base = () => {
@@ -16,7 +20,7 @@ function createClient({ getConfig, fetchImpl }) {
         const target = base();
         if (!target) return { ok: false, reason: 'noconfig' };
         try {
-            const res = await doFetch(target.origin + 'companion');
+            const res = await doFetch(target.origin + 'companion', { signal: AbortSignal.timeout(timeoutMs) });
             if (!res.ok) return { ok: false, reason: 'http', status: res.status };
             return { ok: true, data: await res.json() };
         } catch (e) {
@@ -31,7 +35,7 @@ function createClient({ getConfig, fetchImpl }) {
         const sep = path.includes('?') ? '&' : '?';
         const url = target.origin + path + (target.pin ? sep + 'pin=' + encodeURIComponent(target.pin) : '');
         try {
-            const res = await doFetch(url);
+            const res = await doFetch(url, { signal: AbortSignal.timeout(timeoutMs) });
             if (res.status === 401) return { ok: false, reason: 'auth', status: 401 };
             if (!res.ok) return { ok: false, reason: 'http', status: res.status };
             return { ok: true };

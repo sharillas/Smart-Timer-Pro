@@ -868,3 +868,32 @@ test('the Companion guide covers the new module and its verification checklist',
     const help = fs.readFileSync(path.join(MODULE_DIR, 'companion', 'HELP.md'), 'utf8');
     assert.ok(help.includes('Companion 5.0'));
 });
+
+// --- fixes from the final review ---
+
+test('client gives up on a request that never answers and reports the timer as down', async () => {
+    const { createClient } = lib('client');
+    let signals = 0;
+    const hang = (url, opts) => new Promise((resolve, reject) => {
+        if (!opts || !opts.signal) return; // no timeout signal: this request hangs for ever
+        signals++;
+        opts.signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+    const client = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: '' }), fetchImpl: hang, timeoutMs: 30 });
+    const within = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('HUNG'), 500))]);
+    assert.deepStrictEqual(await within(client.getStatus()), { ok: false, reason: 'down' });
+    assert.deepStrictEqual(await within(client.send('start')), { ok: false, reason: 'down' });
+    assert.strictEqual(signals, 2);
+});
+
+test('Both leaves out a timer that is switched off in the app', () => {
+    const off = statusWith({ timer2: { enabled: false, running: false } });
+    assert.deepStrictEqual(cmds('start', { timer: 'both' }, off), ['start']);
+    assert.deepStrictEqual(cmds('pause', { timer: 'both' }, off), ['pause']);
+    assert.deepStrictEqual(cmds('reset', { timer: 'both', sec: 60 }, off), ['reset?sec=60']);
+    assert.deepStrictEqual(cmds('toggle_playback', { timer: 'both' }, off), ['start']);
+    // an explicit choice of the switched-off timer is still sent
+    assert.deepStrictEqual(cmds('start', { timer: 'timer2' }, off), ['timer2/start']);
+    // an app without the second-timer data still gets both
+    assert.deepStrictEqual(cmds('start', { timer: 'both' }, statusWith({ timer2: null })), ['start', 'timer2/start']);
+});
