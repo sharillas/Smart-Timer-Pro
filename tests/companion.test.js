@@ -30,3 +30,263 @@ test('the help file sits where the packager copies it', () => {
     assert.ok(fs.existsSync(path.join(MODULE_DIR, 'companion', 'HELP.md')));
     assert.ok(!fs.existsSync(path.join(MODULE_DIR, 'HELP.md')));
 });
+
+// --- colours, status, variables and the HTTP client (Task 3) ---
+
+const lib = (name) => require(path.join(MODULE_DIR, 'lib', name));
+
+const V400_PAYLOAD = {
+    time: '10:00', running: false, msg_active: false, raw_seconds: 600, over_time: '', mode: 'countdown',
+    alertLevel: 'normal', messages: ['Wrap Up Now', 'Q&A Starting'],
+    agendaActive: false, agendaName: '', agendaTimeLeft: 0, agendaTotal: 0,
+    syncTime: 0, syncTimeMs: 0, syncConnected: false, syncRunning: false, syncFollowing: false, syncSource: 'SYNC',
+};
+
+const V410_PAYLOAD = {
+    ...V400_PAYLOAD,
+    messages: ['Wrap Up Now', 'Q&A Starting', 'Speak Up'],
+    messageTargets: ['main', 'both', 'timer2'],
+    main: { enabled: true, name: 'Keynote', message: 'Hello A', showMessage: true },
+    timer2: {
+        enabled: true, name: '', message: 'Hello B', showMessage: false, mode: 'countdown', running: true,
+        alertLevel: 'warning', raw_seconds: 45, time: '00:45', over_time: '',
+    },
+    syncEnabled: true, syncTimeMs: 3723450, syncConnected: true, syncFollowing: true, syncSource: 'RESOLUME',
+    agendaActive: true, agendaName: 'Opening', agendaTimeLeft: 125, agendaTotal: 300,
+};
+
+const tState = (over) => ({
+    name: '', enabled: true, mode: 'countdown', running: false, raw: 600, time: '10:00', overTime: '',
+    alertLevel: 'normal', message: '', showMessage: false, ...over,
+});
+
+test('timerState maps the alert level and the running flag', () => {
+    const { timerState } = lib('status');
+    assert.strictEqual(timerState(null), 'off');
+    assert.strictEqual(timerState(tState({ enabled: false })), 'off');
+    assert.strictEqual(timerState(tState({ running: true })), 'normal');
+    assert.strictEqual(timerState(tState({ running: true, alertLevel: 'warning' })), 'warning');
+    assert.strictEqual(timerState(tState({ running: true, alertLevel: 'danger' })), 'danger');
+    assert.strictEqual(timerState(tState({ running: true, alertLevel: 'expired' })), 'expired');
+    assert.strictEqual(timerState(tState({ running: false, alertLevel: 'expired' })), 'expired');
+    assert.strictEqual(timerState(tState({ running: false })), 'idle');
+});
+
+test('normalizeStatus reads a v4.1 payload', () => {
+    const { normalizeStatus } = lib('status');
+    const s = normalizeStatus(V410_PAYLOAD);
+    assert.strictEqual(s.main.name, 'Keynote');
+    assert.strictEqual(s.main.showMessage, true);
+    assert.strictEqual(s.main.message, 'Hello A');
+    assert.strictEqual(s.timer2.raw, 45);
+    assert.strictEqual(s.timer2.time, '00:45');
+    assert.strictEqual(s.timer2.running, true);
+    assert.strictEqual(s.timer2.alertLevel, 'warning');
+    assert.deepStrictEqual(s.messages, [
+        { text: 'Wrap Up Now', target: 'main' }, { text: 'Q&A Starting', target: 'both' }, { text: 'Speak Up', target: 'timer2' },
+    ]);
+    assert.strictEqual(s.sync.ms, 3723450);
+    assert.strictEqual(s.sync.following, true);
+    assert.strictEqual(s.agenda.name, 'Opening');
+});
+
+test('normalizeStatus survives a v4.0.0 payload', () => {
+    const { normalizeStatus, timerState } = lib('status');
+    const s = normalizeStatus(V400_PAYLOAD);
+    assert.strictEqual(s.timer2, null);
+    assert.strictEqual(s.main.enabled, true);
+    assert.strictEqual(s.main.name, '');
+    assert.strictEqual(s.main.raw, 600);
+    assert.strictEqual(timerState(s.timer2), 'off');
+    assert.ok(s.messages.every((m) => m.target === 'main'));
+    assert.strictEqual(s.sync.enabled, true);
+});
+
+test('normalizeStatus survives null and an empty object', () => {
+    const { normalizeStatus } = lib('status');
+    for (const input of [null, undefined, {}, 'nonsense']) {
+        const s = normalizeStatus(input);
+        assert.strictEqual(s.timer2, null);
+        assert.deepStrictEqual(s.messages, []);
+        assert.strictEqual(s.main.raw, 0);
+        assert.strictEqual(s.sync.ms, 0);
+    }
+});
+
+test('clockParts pads and signs', () => {
+    const { clockParts } = lib('status');
+    assert.deepStrictEqual(clockParts(3725), { sign: '', hours: '01', minutes: '02', seconds: '05' });
+    assert.deepStrictEqual(clockParts(-5), { sign: '-', hours: '00', minutes: '00', seconds: '05' });
+    assert.deepStrictEqual(clockParts(0), { sign: '', hours: '00', minutes: '00', seconds: '00' });
+});
+
+test('targetLetter names the destination of a message', () => {
+    const { targetLetter } = lib('status');
+    assert.strictEqual(targetLetter('main'), 'A');
+    assert.strictEqual(targetLetter('timer2'), 'B');
+    assert.strictEqual(targetLetter('both'), 'A+B');
+    assert.strictEqual(targetLetter(''), '');
+    assert.strictEqual(targetLetter(undefined), '');
+});
+
+test('the colours are the ones of the design', () => {
+    const { COLORS, TIMER_COLOR } = lib('colors');
+    assert.deepStrictEqual(COLORS, {
+        A: 0x6FA5F2, B: 0xB79BF0, SYNC: 0x5FCFC4, FRAME: 0x15181C, WHITE: 0xFFFFFF, RUNNING: 0x5AD39A,
+        WARNING: 0xF2C063, DANGER: 0xF28B3C, EXPIRED: 0xFF6B63, MESSAGE: 0x5E9BEF, OFF: 0x6E6A64,
+    });
+    assert.deepStrictEqual(TIMER_COLOR, { main: COLORS.A, timer2: COLORS.B, sync: COLORS.SYNC });
+});
+
+const V400_VARIABLE_IDS = [
+    'time', 'raw_seconds', 'over_time', 'mode', 'hours', 'minutes', 'seconds', 'sign',
+    'agenda_name', 'agenda_time', 'agenda_total',
+    'sync_time', 'sync_hours', 'sync_minutes', 'sync_seconds', 'sync_ms', 'sync_source', 'sync_connected',
+    ...Array.from({ length: 10 }, (_, i) => 'msg_' + (i + 1)),
+];
+
+test('variableValues keeps every v4.0.0 variable id', () => {
+    const { variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const v = variableValues(normalizeStatus(V400_PAYLOAD));
+    V400_VARIABLE_IDS.forEach((id) => assert.ok(id in v, 'missing ' + id));
+    assert.strictEqual(v.time, '10:00');
+    assert.strictEqual(v.raw_seconds, 600);
+    assert.strictEqual(v.sign, '');
+    assert.strictEqual(v.minutes, '10');
+    assert.strictEqual(v.agenda_time, '00:00');
+    assert.strictEqual(v.sync_time, '00:00:00');
+    assert.strictEqual(v.sync_connected, 'false');
+    assert.strictEqual(v.msg_1, 'Wrap Up Now');
+    assert.strictEqual(v.msg_3, '(Empty Slot)');
+});
+
+test('variableValues formats the sync clock like v4.0.0', () => {
+    const { variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const v = variableValues(normalizeStatus(V410_PAYLOAD));
+    assert.strictEqual(v.sync_time, '01:02:03');
+    assert.strictEqual(v.sync_hours, '01');
+    assert.strictEqual(v.sync_ms, '45');
+    assert.strictEqual(v.sync_source, 'RESOLUME');
+    assert.strictEqual(v.sync_connected, 'true');
+    assert.strictEqual(v.agenda_name, 'Opening');
+    assert.strictEqual(v.agenda_time, '02:05');
+    assert.strictEqual(v.agenda_total, '05:00');
+});
+
+test('variableValues fills the second timer and the destinations', () => {
+    const { variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const v = variableValues(normalizeStatus(V410_PAYLOAD));
+    assert.strictEqual(v.t2_time, '00:45');
+    assert.strictEqual(v.t2_raw_seconds, 45);
+    assert.strictEqual(v.t2_state, 'warning');
+    assert.strictEqual(v.t2_enabled, 'true');
+    assert.strictEqual(v.t2_name, 'Second');
+    assert.strictEqual(v.main_name, 'Keynote');
+    assert.strictEqual(v.main_state, 'idle');
+    assert.strictEqual(v.msg_main, 'Hello A');
+    assert.strictEqual(v.msg_t2, 'Hello B');
+    assert.strictEqual(v.msg_1_target, 'A');
+    assert.strictEqual(v.msg_2_target, 'A+B');
+    assert.strictEqual(v.msg_3_target, 'B');
+});
+
+test('an empty message slot shows no destination', () => {
+    const { variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const v = variableValues(normalizeStatus(V410_PAYLOAD));
+    assert.strictEqual(v.msg_4, '(Empty Slot)');
+    assert.strictEqual(v.msg_4_target, '');
+    assert.strictEqual(v.msg_10_target, '');
+});
+
+test('a missing second timer reads as off', () => {
+    const { variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const v = variableValues(normalizeStatus(V400_PAYLOAD));
+    assert.strictEqual(v.t2_state, 'off');
+    assert.strictEqual(v.t2_enabled, 'false');
+    assert.strictEqual(v.t2_time, '00:00');
+    assert.strictEqual(v.main_name, 'Main');
+});
+
+test('variableDefinitions has an entry for every value variableValues returns', () => {
+    const { variableDefinitions, variableValues } = lib('variables');
+    const { normalizeStatus } = lib('status');
+    const defs = variableDefinitions();
+    Object.keys(variableValues(normalizeStatus(V410_PAYLOAD))).forEach((id) => {
+        assert.ok(defs[id] && typeof defs[id].name === 'string' && defs[id].name, 'no definition for ' + id);
+    });
+    Object.keys(defs).forEach((id) => assert.ok(id in variableValues(normalizeStatus(null)), 'no value for ' + id));
+});
+
+function fakeFetch(responder) {
+    const calls = [];
+    const fn = async (url) => { calls.push(url); return responder(url); };
+    fn.calls = calls;
+    return fn;
+}
+const okResponse = (body) => ({ ok: true, status: 200, json: async () => body });
+
+test('client appends the PIN to commands and not to the status poll', async () => {
+    const { createClient } = lib('client');
+    const f = fakeFetch(() => okResponse(V400_PAYLOAD));
+    const client = createClient({ getConfig: () => ({ host: '10.0.0.5', port: '3000', pin: '1 2' }), fetchImpl: f });
+    await client.getStatus();
+    await client.send('reset?sec=60');
+    await client.send('start');
+    assert.deepStrictEqual(f.calls, [
+        'http://10.0.0.5:3000/api/companion',
+        'http://10.0.0.5:3000/api/reset?sec=60&pin=1%202',
+        'http://10.0.0.5:3000/api/start?pin=1%202',
+    ]);
+});
+
+test('client sends no PIN when none is set and defaults the port', async () => {
+    const { createClient } = lib('client');
+    const f = fakeFetch(() => okResponse({}));
+    const client = createClient({ getConfig: () => ({ host: 'h', port: '', pin: '' }), fetchImpl: f });
+    await client.send('start');
+    assert.deepStrictEqual(f.calls, ['http://h:3000/api/start']);
+});
+
+test('client reads the config on every call', async () => {
+    const { createClient } = lib('client');
+    const f = fakeFetch(() => okResponse({}));
+    let cfg = { host: 'a', port: '3000', pin: '' };
+    const client = createClient({ getConfig: () => cfg, fetchImpl: f });
+    await client.send('start');
+    cfg = { host: 'b', port: '4000', pin: 'x' };
+    await client.send('start');
+    assert.deepStrictEqual(f.calls, ['http://a:3000/api/start', 'http://b:4000/api/start?pin=x']);
+});
+
+test('client reports a wrong PIN as auth', async () => {
+    const { createClient } = lib('client');
+    const f = fakeFetch(() => ({ ok: false, status: 401, json: async () => ({}) }));
+    const client = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: 'bad' }), fetchImpl: f });
+    assert.deepStrictEqual(await client.send('start'), { ok: false, reason: 'auth', status: 401 });
+});
+
+test('client reports a network error as down and a missing host as noconfig', async () => {
+    const { createClient } = lib('client');
+    const boom = async () => { throw new Error('ECONNREFUSED'); };
+    const down = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: '' }), fetchImpl: boom });
+    assert.deepStrictEqual(await down.getStatus(), { ok: false, reason: 'down' });
+    assert.deepStrictEqual(await down.send('start'), { ok: false, reason: 'down' });
+    const f = fakeFetch(() => okResponse({}));
+    const none = createClient({ getConfig: () => ({ host: '', port: '3000', pin: '' }), fetchImpl: f });
+    assert.deepStrictEqual(await none.getStatus(), { ok: false, reason: 'noconfig' });
+    assert.deepStrictEqual(await none.send('start'), { ok: false, reason: 'noconfig' });
+    assert.strictEqual(f.calls.length, 0);
+});
+
+test('client returns the data of a good status poll and flags other HTTP errors', async () => {
+    const { createClient } = lib('client');
+    const good = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: '' }), fetchImpl: fakeFetch(() => okResponse({ time: '1' })) });
+    assert.deepStrictEqual(await good.getStatus(), { ok: true, data: { time: '1' } });
+    const bad = createClient({ getConfig: () => ({ host: 'h', port: '3000', pin: '' }), fetchImpl: fakeFetch(() => ({ ok: false, status: 500 })) });
+    assert.deepStrictEqual(await bad.getStatus(), { ok: false, reason: 'http', status: 500 });
+});
