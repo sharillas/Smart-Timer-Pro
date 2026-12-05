@@ -1,5 +1,28 @@
 # Changelog
 
+## [4.1.0] - 2026-12-05
+
+The Companion module is rebuilt for Bitfocus Companion 5.0 and covers everything that changed in v4.
+
+### New Features
+- **Companion module for Companion 5.0 or later** (module API 2.x): the module no longer loads in Companion 4
+- **Buttons with coloured borders**: every preset keeps its icon and gains a border — blue for Timer A, violet for Timer B, teal for External Sync — that turns green while the timer runs, yellow in warning, orange in danger, red when expired and grey when the timer is switched off; the same on the Stream Deck and the web emulator
+- **Presets for both timers**: Timer A (Main), Timer B (Second) and A + B sections with start, pause, reset, quick times, +/- minute, display modes and the HH / MM / SS displays; Timer A also has Agenda mode, Bar and Semaforo and Undo
+- **Messages with a destination**: show/hide on A, B or A+B, quick messages 1-5 that show their text and destination on the button and turn blue while on screen, and a "Show on" option in the Trigger Instant Message action
+- **Timer option on the actions**: Start, Pause, Toggle, Reset, Add/Subtract, Set Display Mode, Toggle and Hide Message act on the Main Timer, the Second Timer or both
+- **State feedbacks**: timer running, warning, danger, expired and switched off per timer, and "a message is on screen" per timer and per quick message slot
+- **Undo action** and a **Second Timer** and **message destination** set of variables (`t2_*`, `main_state`, `msg_main`, `msg_t2`, `msg_N_target`)
+- **`GET /api/companion`** also returns the Second Timer, the timer names, which timers are switched on, each timer's message and the destination of each quick message; every field of v4.0.0 is still there
+
+### Changes
+- Buttons saved with the previous module are upgraded on load: they act on the Main Timer (the old Hide Message button keeps hiding both timers)
+- The module is packaged with the official Companion builder; the release asset keeps its name
+
+### Fixes
+- A change of port or PIN in the connection now applies at once (the previous module kept the first values until Companion restarted)
+- A wrong PIN is shown as "Authentication failure" instead of being ignored
+- A quick message slot that is empty no longer sends a request
+
 ## [4.0.0] - 2026-12-05
 
 A redesign of the operator window and a complete second timer. Every timer is now a self-contained unit with its own controls, screen elements, outputs and settings. The API commands and the Companion module from v3 keep working: a command without a target still acts on the Main Timer.

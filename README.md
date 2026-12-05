@@ -3,7 +3,7 @@
 Professional Stage Timer for Windows and macOS -- developed for **smartchoice**.
 
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Propriet%C3%A1ria-blue.svg)](LICENSE)
-[![Versão](https://img.shields.io/badge/Vers%C3%A3o-4.0.0-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
+[![Versão](https://img.shields.io/badge/Vers%C3%A3o-4.1.0-green.svg)](https://github.com/sharillas/Smart-Timer-Pro/releases)
 [![Windows](https://img.shields.io/badge/Windows-x64-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![macOS](https://img.shields.io/badge/macOS-Intel%20%2B%20Apple%20Silicon-lightgrey.svg)](https://github.com/sharillas/Smart-Timer-Pro)
 [![Electron](https://img.shields.io/badge/Electron-28-blue.svg)](https://www.electronjs.org/)
@@ -61,7 +61,7 @@ The WEB TIMER button of each timer opens its output page in the browser (`/prese
 ![Web Timer](assets/screenshot_remote.png)
 
 ### Companion Module - Preset Buttons
-Stream Deck presets via Bitfocus Companion (HH:MM:SS display, START/PAUSE, agenda controls, external sync HH:MM:SS:MS).
+Stream Deck presets via Bitfocus Companion 5.0 or later: icon buttons with a coloured border that follows the state of each timer (running, warning, danger, expired), controls for the Main and the Second Timer, messages with a destination, agenda controls and external sync HH:MM:SS:MS.
 
 ![Companion Module](assets/screenshot_Companion_Module.png)
 
@@ -89,7 +89,7 @@ Stream Deck presets via Bitfocus Companion (HH:MM:SS display, START/PAUSE, agend
 | **Expired Flash** | Flash on expiry (3x/6x/8x/infinite) + manual FLASH button |
 | **Visual Presets** | 4 slots to save/apply the current look (background, fonts, colors, timer size) |
 | **External Sync Timer** | Second timer that follows the remaining time of a cue in **Resolume Arena** (REST), **Pixera** (TCP API) or **WATCHOUT** (HTTP/OSC) — shown on its own display with timecode font, SYNC/NO SIGNAL badge and TEST CONNECTION diagnostics |
-| **Bitfocus Companion** | Stream Deck integration via `/api/companion` endpoint, including External Sync actions and HH:MM:SS:MS presets |
+| **Bitfocus Companion** | Stream Deck integration (Companion 5.0+) via `/api/companion`: both timers, message destinations, state borders, External Sync and HH:MM:SS:MS presets |
 | **Agenda / Rundown** | Session list with per-session countdown, auto-advance and visual timeline |
 | **Session Log** | Records all timer events; CSV export for reporting |
 | **Event Profiles** | Export/import full event setup (settings, messages, presets, agenda, logo) |
@@ -276,7 +276,7 @@ The installer is standalone -- no Node.js, Electron, or any runtime required on 
 ## Installation
 
 ### Windows
-1. Run `Smart Timer Pro Setup 4.0.0.exe`
+1. Run `Smart Timer Pro Setup 4.1.0.exe`
 2. Follow the installer wizard
 3. Launch from desktop shortcut or Start Menu
 

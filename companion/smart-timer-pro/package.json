@@ -1,7 +1,7 @@
 {
   "name": "companion-module-smart-timer-pro",
-  "version": "4.0.0",
-  "main": "main.js",
+  "version": "4.1.0",
+  "main": "main.mjs",
   "license": "UNLICENSED",
   "type": "commonjs",
   "manufacturer": "Nelson Teixeira",

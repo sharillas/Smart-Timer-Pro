@@ -27,9 +27,14 @@ test('frontend scripts parse (presenter.html)', () => {
 
 test('main.js and companion module parse', () => {
     const root = path.join(__dirname, '..');
-    for (const f of ['main.js', 'server.js', 'preload.js', 'companion/smart-timer-pro/main.js']) {
+    const moduleDir = path.join(root, 'companion', 'smart-timer-pro');
+    const libFiles = fs.readdirSync(path.join(moduleDir, 'lib')).map((f) => 'companion/smart-timer-pro/lib/' + f);
+    for (const f of ['main.js', 'server.js', 'preload.js', 'companion/smart-timer-pro/icons.js', ...libFiles]) {
         assert.doesNotThrow(() => new Function(fs.readFileSync(path.join(root, f), 'utf8')), f + ' must parse');
     }
+    // the module entry is an ES module: let node check its syntax
+    const check = require('node:child_process').spawnSync(process.execPath, ['--check', path.join(moduleDir, 'main.mjs')], { encoding: 'utf8' });
+    assert.strictEqual(check.status, 0, 'companion/smart-timer-pro/main.mjs must parse: ' + check.stderr);
 });
 
 function presenterHtml() {

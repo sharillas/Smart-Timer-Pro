@@ -793,3 +793,78 @@ test('LAYOUT holds the numbers to tune after looking at the real buttons', () =>
         ['x', 'y', 'width', 'height'].forEach((k) => assert.strictEqual(typeof LAYOUT[key][k], 'number', key + '.' + k));
     }
 });
+
+// --- the module entry, the version and the docs (Task 7) ---
+
+const MAIN_SRC = () => fs.readFileSync(path.join(MODULE_DIR, 'main.mjs'), 'utf8').replace(/\r\n/g, '\n');
+
+test('the entry has no runEntrypoint and exports the class and the upgrade scripts', () => {
+    const src = MAIN_SRC();
+    assert.ok(!src.includes('runEntrypoint'));
+    assert.ok(/export default class SmartTimerProInstance extends InstanceBase/.test(src));
+    assert.ok(/export \{ UpgradeScripts \}|export const UpgradeScripts/.test(src));
+    assert.strictEqual(readJson('package.json').main, 'main.mjs');
+    assert.ok(!fs.existsSync(path.join(MODULE_DIR, 'main.js')), 'the old main.js is gone');
+});
+
+test('the entry builds its definitions from lib', () => {
+    const src = MAIN_SRC();
+    for (const name of ['actions', 'feedbacks', 'presets', 'variables', 'client', 'upgrades', 'status']) {
+        assert.ok(src.includes(`./lib/${name}.js`), 'does not import lib/' + name);
+    }
+    assert.ok(src.includes('setPresetDefinitions(structure, presets)'));
+});
+
+test('the entry never captures the port or the PIN once', () => {
+    const src = MAIN_SRC();
+    assert.ok(!/const port\s*=/.test(src));
+    assert.ok(!/const pin\s*=/.test(src));
+    assert.ok(src.includes('getConfig: () => this.config'));
+});
+
+test('the entry reports a wrong PIN and a missing host as statuses', () => {
+    const src = MAIN_SRC();
+    for (const s of ['InstanceStatus.AuthenticationFailure', 'InstanceStatus.BadConfig', 'InstanceStatus.ConnectionFailure', 'InstanceStatus.Ok']) {
+        assert.ok(src.includes(s), 'never sets ' + s);
+    }
+});
+
+test('the entry states that Companion 5.0 or later is needed', () => {
+    assert.ok(/Companion 5\.0/.test(MAIN_SRC()));
+});
+
+test('the entry loads with the real base', async (t) => {
+    if (!fs.existsSync(path.join(MODULE_DIR, 'node_modules', '@companion-module', 'base'))) return t.skip('module dependencies not installed');
+    const mod = await import(require('node:url').pathToFileURL(path.join(MODULE_DIR, 'main.mjs')).href);
+    assert.strictEqual(typeof mod.default, 'function');
+    assert.ok(Array.isArray(mod.UpgradeScripts) && mod.UpgradeScripts.length >= 1);
+    const instance = Object.create(mod.default.prototype);
+    const fields = mod.default.prototype.getConfigFields.call(instance);
+    assert.deepStrictEqual(fields.map((f) => f.id).filter((id) => ['host', 'port', 'pin'].includes(id)), ['host', 'port', 'pin']);
+});
+
+test('the version is 4.1.0 everywhere', () => {
+    const root = path.join(__dirname, '..');
+    const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
+    assert.strictEqual(JSON.parse(read('package.json')).version, '4.1.0');
+    const lock = JSON.parse(read('package-lock.json'));
+    assert.strictEqual(lock.version, '4.1.0');
+    assert.strictEqual(lock.packages[''].version, '4.1.0');
+    assert.strictEqual(readJson('package.json').version, '4.1.0');
+    assert.strictEqual(readJson('companion', 'manifest.json').version, '4.1.0');
+    assert.ok(read('README.md').includes('Vers%C3%A3o-4.1.0-green'));
+    assert.ok(read('README.md').includes('Smart Timer Pro Setup 4.1.0.exe'));
+    assert.ok(/^## \[4\.1\.0\] - /m.test(read('docs', 'CHANGELOG.md')));
+    assert.ok(read('docs', 'CHANGELOG.md').indexOf('## [4.1.0]') < read('docs', 'CHANGELOG.md').indexOf('## [4.0.0]'));
+    assert.ok(read('docs', 'API.md').includes('"version": "4.1.0"'));
+});
+
+test('the Companion guide covers the new module and its verification checklist', () => {
+    const doc = fs.readFileSync(path.join(__dirname, '..', 'docs', 'COMPANION.md'), 'utf8');
+    for (const needle of ['Companion 5.0', 'Timer A', 'Timer B', 'Verification checklist', 'message_live', 'External Sync', 'Authentication']) {
+        assert.ok(doc.includes(needle), 'docs/COMPANION.md does not mention ' + needle);
+    }
+    assert.ok(!doc.includes('v3.4+'), 'the old border note is gone');
+    const help = fs.readFileSync(path.join(MODULE_DIR, 'companion', 'HELP.md'), 'utf8');
+    assert.ok(help.includes('Companion 5.0'));
+});
