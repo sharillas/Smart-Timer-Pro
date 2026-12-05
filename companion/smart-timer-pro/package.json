@@ -12,9 +12,9 @@
     "build": "node scripts/package.js"
   },
   "dependencies": {
-    "@companion-module/base": "^1.8.0"
+    "@companion-module/base": "~2.2.2"
   },
   "devDependencies": {
-    "@companion-module/tools": "^1.5.0"
+    "@companion-module/tools": "^3.2.1"
   }
 }
